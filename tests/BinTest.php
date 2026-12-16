@@ -15,5 +15,6 @@ final class BinTest extends TestCase
         $process->mustRun();
 
         self::assertMatchesRegularExpression('/^init\s/m', $process->getOutput());
+        self::assertMatchesRegularExpression('/^excavate\s/m', $process->getOutput());
     }
 }

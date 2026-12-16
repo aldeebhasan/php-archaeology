@@ -15,6 +15,7 @@ $app = new Application('Code Archaeology', '0.1.0');
 // D3: addCommands() exists in Symfony 6.4–8 and picks add()/addCommand() itself
 $app->addCommands([
     new Command\InitCommand(),
+    new Command\ExcavateCommand(),
 ]);
 
 $app->run();
