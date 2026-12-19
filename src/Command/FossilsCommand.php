@@ -7,6 +7,7 @@ namespace CodeArchaeology\Command;
 use CodeArchaeology\Analyzer\FossilDetector;
 use CodeArchaeology\Model\Confidence;
 use CodeArchaeology\Model\Fossil;
+use CodeArchaeology\Project\Baseline;
 use CodeArchaeology\Project\Config;
 use CodeArchaeology\Web\FossilsData;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -25,7 +26,9 @@ final class FossilsCommand extends BaseCommand
         $this
             ->addOption('confidence', null, InputOption::VALUE_REQUIRED, 'Minimum confidence: high, medium or low', 'low')
             ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Show at most this many fossils in the table (JSON lists all)', '50')
-            ->addOption('fail-above', null, InputOption::VALUE_REQUIRED, 'Exit with code 1 when there are more fossils than this (for CI)');
+            ->addOption('fail-above', null, InputOption::VALUE_REQUIRED, 'Exit with code 1 when there are more fossils than this (for CI)')
+            ->addOption('baseline', null, InputOption::VALUE_OPTIONAL, 'Hide the fossils listed in this baseline file', false)
+            ->addOption('generate-baseline', null, InputOption::VALUE_OPTIONAL, 'Write every current fossil to this baseline file and stop', false);
         $this->addFormatOption();
     }
 
@@ -48,10 +51,26 @@ final class FossilsCommand extends BaseCommand
 
         $io = new SymfonyStyle($input, $output);
         [$db] = $this->lastDig();
-        $fossils = array_values(array_filter(
-            (new FossilDetector($db, Config::load($this->project), $this->now))->detect(),
-            static fn (Fossil $f): bool => in_array($f->confidence, $allowed, true),
-        ));
+        $fossils = (new FossilDetector($db, Config::load($this->project), $this->now))->detect();
+
+        $generate = $this->baselinePath($input->getOption('generate-baseline'));
+        if ($generate !== null) {
+            Baseline::of($fossils)->save($generate);
+            $io->success(sprintf('Wrote %d fossils to %s. Commit it, then `archaeo fossils --baseline` shows only new ones.', count($fossils), $generate));
+
+            return Command::SUCCESS;
+        }
+        $baseline = $this->baselinePath($input->getOption('baseline'));
+        if ($baseline !== null) {
+            $known = count($fossils);
+            [$fossils, $stale] = Baseline::load($baseline)->filter($fossils);
+            $notes = [sprintf('Hiding %d known fossils listed in %s.', $known - count($fossils), basename($baseline))];
+            if ($stale > 0) {
+                $notes[] = "{$stale} baseline entries are no longer fossils (removed or used again). Run --generate-baseline to drop them.";
+            }
+            $io->getErrorStyle()->note($notes); // stderr, so --format=json stays clean
+        }
+        $fossils = array_values(array_filter($fossils, static fn (Fossil $f): bool => in_array($f->confidence, $allowed, true)));
 
         if ($json) {
             $this->writeJson($output, array_map(FossilsData::fossil(...), $fossils));
@@ -73,6 +92,17 @@ final class FossilsCommand extends BaseCommand
         }
 
         return Command::SUCCESS;
+    }
+
+    /** `false`: option not given; `null`: given without a value, so the default file; else a path from the project root. */
+    private function baselinePath(mixed $option): ?string
+    {
+        if ($option === false) {
+            return null;
+        }
+        $path = is_string($option) && $option !== '' ? $option : Baseline::FILE;
+
+        return str_starts_with($path, '/') ? $path : $this->project->root . '/' . $path;
     }
 
     /** @param list<Fossil> $fossils */

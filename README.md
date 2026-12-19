@@ -49,7 +49,7 @@ Each dig reads the committed code at `HEAD`, so uncommitted changes are not part
 | `init` | Creates `archaeology.php` from a commented template, creates `.archaeology/` and adds it to `.gitignore`. Leaves an existing config alone. | |
 | `excavate` | Reads `git log` and `git blame`, parses every PHP file, and stores files, artifacts (classes, interfaces, traits, enums, functions, methods), line ages and references. Files that fail to parse are skipped with a warning. | |
 | `report` | Summary of the last dig, the 10 oldest artifacts and the top erosion zones. | `--format=text\|json` |
-| `fossils` | Table of fossils, oldest first, with confidence and `path:line`. | `--confidence=high\|medium\|low` minimum level (default `low`), `--limit=50` (table only), `--format=text\|json`, `--fail-above=N` |
+| `fossils` | Table of fossils, oldest first, with confidence and `path:line`. | `--confidence=high\|medium\|low` minimum level (default `low`), `--limit=50` (table only), `--format=text\|json`, `--fail-above=N`, `--baseline[=FILE]`, `--generate-baseline[=FILE]` |
 | `serve` | Starts PHP's built-in server with three screens: the **age map**, a treemap of your files sized by lines and colored by the average age of their lines; the **fossil map**, the same treemap colored by the share of each file's lines inside fossils; and **fossils**, a searchable list of fossils and living fossils, filterable by artifact type and confidence. | `--host=127.0.0.1`, `--port=8080` |
 
 A Composer script makes it a one-liner for the whole team:
@@ -72,6 +72,20 @@ A Composer script makes it a one-liner for the whole team:
 ```
 
 The job needs the full history: use `fetch-depth: 0` with `actions/checkout`.
+
+### Baseline: fail only on new fossils
+
+An existing project usually starts with hundreds of fossils, so a fixed number is too blunt. Accept today's fossils once, then let CI catch only new ones:
+
+```bash
+vendor/bin/archaeo fossils --generate-baseline   # writes archaeology-baseline.json, commit it
+```
+
+```yaml
+- run: vendor/bin/archaeo fossils --baseline --fail-above=0
+```
+
+`--baseline` hides every fossil listed in the file (matched by FQN, so moving code keeps it valid) and tells you on stderr when entries no longer match anything, so you can regenerate the file as dead code gets deleted. Both options take another file name, relative to the project root.
 
 ## Configuration
 
