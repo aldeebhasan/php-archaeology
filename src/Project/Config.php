@@ -11,6 +11,7 @@ final readonly class Config
         'paths' => ['src'],
         'exclude' => ['vendor'],
         'entry_points' => ['*Test'],
+        'preset' => null,
         'fossil_min_age_days' => 365,
         'living_fossil_min_years' => 3,
         'living_fossil_min_refs' => 5,
@@ -20,7 +21,7 @@ final readonly class Config
     /**
      * @param list<string> $paths
      * @param list<string> $exclude
-     * @param list<string> $entryPoints
+     * @param list<string> $entryPoints the config's own patterns plus the preset's (D29)
      */
     private function __construct(
         public array $paths,
@@ -30,6 +31,7 @@ final readonly class Config
         public int $livingFossilMinYears,
         public int $livingFossilMinRefs,
         public int $erosionTopPercent,
+        public ?Preset $preset,
     ) {
     }
 
@@ -53,16 +55,34 @@ final readonly class Config
         }
 
         $c = $user + self::DEFAULTS;
+        $preset = self::preset($c, $file);
 
         return new self(
             self::stringList($c, 'paths', $file),
             self::stringList($c, 'exclude', $file),
-            self::stringList($c, 'entry_points', $file),
+            [...self::stringList($c, 'entry_points', $file), ...($preset?->entryPoints() ?? [])],
             self::int($c, 'fossil_min_age_days', $file, 0),
             self::int($c, 'living_fossil_min_years', $file, 0),
             self::int($c, 'living_fossil_min_refs', $file, 0),
             self::int($c, 'erosion_top_percent', $file, 1, 100),
+            $preset,
         );
+    }
+
+    /** @param array<mixed> $c */
+    private static function preset(array $c, string $file): ?Preset
+    {
+        $value = $c['preset'];
+        if ($value === null) {
+            return null;
+        }
+
+        return (is_string($value) ? Preset::tryFrom($value) : null) ?? throw new InvalidConfig(sprintf(
+            "'preset' must be null, %s, got %s in %s.",
+            implode(' or ', array_map(static fn (Preset $p): string => "'{$p->value}'", Preset::cases())),
+            is_string($value) ? "'{$value}'" : get_debug_type($value),
+            $file,
+        ));
     }
 
     /**

@@ -10,16 +10,14 @@ return [
     // Folders and files to skip (default: ['vendor'])
     'exclude' => ['vendor', 'storage', 'bootstrap/cache', 'tests/fixtures'],
 
-    // Code the framework calls for you — never mark these as fossils (default: ['*Test'])
+    // Framework conventions that are never fossils (controllers, policies, scopes…): 'laravel', 'symfony' or null.
+    // `archaeo init` sets this from composer.json. See the README for what each preset covers.
+    'preset' => null,
+
+    // More code that is called for you, on top of the preset — never mark these as fossils (default: ['*Test'])
+    // Patterns match FQNs with fnmatch, e.g. 'App\\Legacy\\Api\\*' or '*::handle*'.
     'entry_points' => [
-        'App\\Http\\Controllers\\*',
-        'App\\Http\\Middleware\\*',
-        'App\\Console\\Commands\\*',
-        'App\\Listeners\\*',
-        'App\\Policies\\*',
         '*Test',
-        '*Attribute',
-        '*scope*',
     ],
 
     // Thresholds

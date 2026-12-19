@@ -30,7 +30,7 @@ It is a dev-only Composer package with a small footprint: its only runtime depen
 
 ```bash
 composer require --dev aldeebhasan/php-archaeology
-vendor/bin/archaeo init        # creates archaeology.php and .archaeology/ (added to .gitignore)
+vendor/bin/archaeo init        # creates archaeology.php (with the Laravel or Symfony preset if detected) and .archaeology/
 ```
 
 ## Usage
@@ -81,7 +81,8 @@ The job needs the full history: use `fetch-depth: 0` with `actions/checkout`.
 |---|---|---|
 | `paths` | `['src']` | Folders (or files) to dig, relative to the project root. `*` wildcards allowed. |
 | `exclude` | `['vendor']` | Folders or files to skip. `*` wildcards allowed. |
-| `entry_points` | `['*Test']` | FQN patterns for code the framework calls for you (controllers, commands, listeners…). They and their methods are never fossils. Patterns use `fnmatch`, so `App\\Http\\Controllers\\*` works. |
+| `preset` | `null` | `'laravel'` or `'symfony'`: adds that framework's conventions to `entry_points` (see below). `init` sets it from `composer.json`. |
+| `entry_points` | `['*Test']` | FQN patterns for code that is called for you, on top of the preset. They and their methods are never fossils. Patterns use `fnmatch`, so `App\\Legacy\\Api\\*` or `*::handle*` work. |
 | `fossil_min_age_days` | `365` | A fossil must be unchanged for at least this many days. Also the "rarely changed" rule for living fossils. |
 | `living_fossil_min_years` | `3` | A living fossil must be at least this many years old. |
 | `living_fossil_min_refs` | `5` | A living fossil needs at least this many references from other code. |
@@ -91,16 +92,23 @@ The job needs the full history: use `fetch-depth: 0` with `actions/checkout`.
 <?php
 
 return [
-    'paths' => ['src', 'app'],
+    'paths' => ['app'],
     'exclude' => ['vendor', 'storage', 'bootstrap/cache'],
-    'entry_points' => [
-        'App\\Http\\Controllers\\*',
-        'App\\Console\\Commands\\*',
-        'App\\Listeners\\*',
-        '*Test',
-    ],
+    'preset' => 'laravel',
+    'entry_points' => ['*Test', 'App\\Legacy\\Api\\*'],
 ];
 ```
+
+### Presets
+
+Frameworks call a lot of code by convention, so nothing in your code references it. A preset lists those conventions. Its patterns ignore your app's namespace, so `*\Policies\*` matches `App\Policies\PostPolicy` and `Domain\Billing\Policies\InvoicePolicy` alike.
+
+| Preset | Never fossils |
+|---|---|
+| `laravel` | HTTP controllers and middleware, console commands, service providers, policies, listeners, observers, Blade view components, Livewire components, broadcast channels, the HTTP/console kernels and exception handler, query scopes (`scope*`), old-style accessors and mutators (`get*Attribute`, `set*Attribute`), trait `boot*` / `initialize*` methods |
+| `symfony` | Controllers, commands, event subscribers and listeners, Messenger handlers, Twig extensions, security classes (voters, authenticators), data fixtures, the kernel, Doctrine migrations, entity accessors (`get*`, `set*`, `is*`, `has*`, `add*`, `remove*`) |
+
+On a real Laravel project, the preset cut the fossil list from 500 to 197. Methods that a framework class calls on your subclass (`handle()`, `rules()`, `toArray()`…) need no preset. They are recognised from the class's parent (see below).
 
 ## How it decides
 
@@ -134,7 +142,7 @@ An **erosion zone** is a file in the top `erosion_top_percent` by number of comm
 ## Known limits
 
 - **"Probably dead", never "dead".** Framework conventions, magic methods, reflection and string callbacks hide real callers. Use `entry_points` and the confidence levels.
-- **Framework conventions** that call code by name, like Laravel policies (`App\Policies\*`), middleware and model scopes, need `entry_points` patterns. On one real Laravel project, adding `App\Policies\*` removed more than half of the fossils. Hook methods are recognised automatically only when their class extends, implements or uses an outside type.
+- **Conventions outside the presets** (custom plugin loaders, classes named in config files or YAML) need your own `entry_points` patterns. Hook methods are recognised automatically only when their class extends, implements or uses an outside type.
 - **Strings that are not plain names**, like `withCount('posts as total')` or `'Controller@action'`, are not matched.
 - **Code used only from outside `paths`** (for example a class only referenced from `routes/` or `config/`) looks unused unless those folders are dug too.
 - **Inherited static calls**: `Child::create()` does not count as a use of `ParentClass::create`.

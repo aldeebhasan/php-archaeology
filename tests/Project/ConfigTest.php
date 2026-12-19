@@ -6,6 +6,7 @@ namespace CodeArchaeology\Tests\Project;
 
 use CodeArchaeology\Project\Config;
 use CodeArchaeology\Project\InvalidConfig;
+use CodeArchaeology\Project\Preset;
 use CodeArchaeology\Project\Project;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
@@ -47,6 +48,27 @@ final class ConfigTest extends TestCase
         self::assertSame(['src', 'app'], $config->paths);
         self::assertSame(30, $config->fossilMinAgeDays);
         self::assertSame(['vendor'], $config->exclude);
+    }
+
+    public function testPresetAddsItsEntryPointsToTheConfigsOwn(): void
+    {
+        $this->writeConfig("['preset' => 'laravel', 'entry_points' => ['App\\\\Legacy\\\\*']]");
+
+        $config = Config::load(new Project($this->tmp));
+
+        self::assertSame(Preset::Laravel, $config->preset);
+        self::assertSame(['App\\Legacy\\*', ...Preset::Laravel->entryPoints()], $config->entryPoints);
+        self::assertContains('*\\Policies\\*', $config->entryPoints);
+    }
+
+    public function testUnknownPresetListsTheKnownOnes(): void
+    {
+        $this->writeConfig("['preset' => 'rails']");
+
+        $this->expectException(InvalidConfig::class);
+        $this->expectExceptionMessage("'preset' must be null, 'laravel' or 'symfony', got 'rails'");
+
+        Config::load(new Project($this->tmp));
     }
 
     public function testWrongTypeNamesTheKey(): void

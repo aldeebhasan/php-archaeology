@@ -6,6 +6,7 @@ namespace CodeArchaeology\Tests\Command;
 
 use CodeArchaeology\Command\InitCommand;
 use CodeArchaeology\Project\Config;
+use CodeArchaeology\Project\Preset;
 use CodeArchaeology\Project\Project;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -56,6 +57,21 @@ final class InitCommandTest extends TestCase
 
         // the stub must pass our own validation
         Config::load(new Project($this->tmp));
+    }
+
+    public function testPicksThePresetFromComposerJson(): void
+    {
+        file_put_contents($this->tmp . '/composer.json', '{"require": {"laravel/framework": "^11.0"}}');
+
+        self::assertStringContainsString('Created archaeology.php with the laravel preset', $this->runInit());
+        self::assertSame(Preset::Laravel, Config::load(new Project($this->tmp))->preset);
+    }
+
+    public function testNoFrameworkMeansNoPreset(): void
+    {
+        $this->runInit();
+
+        self::assertNull(Config::load(new Project($this->tmp))->preset);
     }
 
     public function testLeavesExistingConfigUntouched(): void

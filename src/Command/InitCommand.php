@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace CodeArchaeology\Command;
 
+use CodeArchaeology\Project\Preset;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -21,10 +22,16 @@ final class InitCommand extends BaseCommand
 
         if (is_file($project->configPath)) {
             $output->writeln('archaeology.php already exists, left unchanged.');
-        } elseif (!copy(self::STUB, $project->configPath)) {
-            throw new \RuntimeException("Could not write {$project->configPath}.");
         } else {
-            $output->writeln('Created archaeology.php');
+            $preset = Preset::detect((string) @file_get_contents($project->root . '/composer.json'));
+            $stub = (string) file_get_contents(self::STUB);
+            if ($preset !== null) {
+                $stub = str_replace("'preset' => null,", "'preset' => '{$preset->value}',", $stub);
+            }
+            if (file_put_contents($project->configPath, $stub) === false) {
+                throw new \RuntimeException("Could not write {$project->configPath}.");
+            }
+            $output->writeln('Created archaeology.php' . ($preset === null ? '' : " with the {$preset->value} preset"));
         }
 
         if (!is_dir($project->dataDir) && !mkdir($project->dataDir, 0777, true)) {
