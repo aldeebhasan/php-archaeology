@@ -130,6 +130,15 @@ if ($route === '/d3.min.js') {
               <button type="button" data-list="fossils" aria-pressed="true">Fossils <span id="n-fossils"></span></button>
               <button type="button" data-list="living" aria-pressed="false">Living fossils <span id="n-living"></span></button>
             </div>
+            <select id="kind" aria-label="Artifact type">
+              <option value="">Any type</option>
+              <option value="class">Class</option>
+              <option value="interface">Interface</option>
+              <option value="trait">Trait</option>
+              <option value="enum">Enum</option>
+              <option value="function">Function</option>
+              <option value="method">Method</option>
+            </select>
             <select id="confidence" aria-label="Confidence">
               <option value="">Any confidence</option>
               <option value="high">High</option>
@@ -249,9 +258,10 @@ if ($route === '/d3.min.js') {
           const spec = LISTS[list];
           const q = $('q').value.trim().toLowerCase();
           const confidence = list === 'fossils' ? $('confidence').value : '';
+          const kind = $('kind').value;
           const all = fossils[list];
           const rows = all.filter(r => (q === '' || r.fqn.toLowerCase().includes(q) || r.path.toLowerCase().includes(q))
-            && (confidence === '' || r.confidence === confidence));
+            && (confidence === '' || r.confidence === confidence) && (kind === '' || r.kind === kind));
 
           $('confidence').hidden = list !== 'fossils';
           $('list-hint').textContent = spec.hint;
@@ -278,6 +288,7 @@ if ($route === '/d3.min.js') {
 
         $('q').addEventListener('input', () => fossils && renderFossils());
         $('confidence').addEventListener('change', () => fossils && renderFossils());
+        $('kind').addEventListener('change', () => fossils && renderFossils());
         document.querySelectorAll('.seg button').forEach(button => button.addEventListener('click', () => {
           list = button.dataset.list;
           document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
