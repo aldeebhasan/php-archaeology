@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // Router for `php -S`, started by `archaeo serve` (D18).
-// Routes: / (page), /data.json (age map tree), /fossils.json (fossils screen), /d3.min.js.
+// Routes: / (page), /data.json (file tree for the maps), /fossils.json (fossil map and list), /d3.min.js.
 // Never `return false`: the built-in server would then serve the host project's files, source included.
 
 use CodeArchaeology\Project\Config;
@@ -77,8 +77,8 @@ if ($route === '/d3.min.js') {
           .hint { color: var(--muted); margin: 0; }
           .legend { display: flex; align-items: center; gap: 8px; margin-left: auto; }
           .ramp { width: 180px; height: 10px; border-radius: 2px; }
-          #map { position: relative; margin: 0 16px 16px; }
-          #map svg { display: block; }
+          .treemap { position: relative; margin: 0 16px 16px; }
+          .treemap svg { display: block; }
           .folder { fill: none; stroke: var(--line); }
           .folder-label { fill: var(--muted); font-size: 11px; }
           .file-label { font-size: 11px; pointer-events: none; }
@@ -111,6 +111,7 @@ if ($route === '/d3.min.js') {
           <h1>Code Archaeology</h1>
           <nav>
             <a href="#map" data-view="map">Age map</a>
+            <a href="#fossil-map" data-view="fossil-map">Fossil map</a>
             <a href="#fossils" data-view="fossils">Fossils</a>
           </nav>
         </header>
@@ -118,9 +119,17 @@ if ($route === '/d3.min.js') {
         <section id="view-map">
           <div class="bar">
             <p class="hint">Each box is a file, sized by lines and colored by the average age of its lines.</p>
-            <div class="legend"><span>new</span><div class="ramp" id="ramp"></div><span id="oldest"></span></div>
+            <div class="legend"><span>new</span><div class="ramp" id="age-ramp"></div><span id="oldest"></span></div>
           </div>
-          <div id="map"></div>
+          <div class="treemap" id="age-map"></div>
+        </section>
+
+        <section id="view-fossil-map" hidden>
+          <div class="bar">
+            <p class="hint">Each box is a file, sized by lines and colored by the share of its lines inside fossils: probably dead code.</p>
+            <div class="legend"><span>0%</span><div class="ramp" id="fossil-ramp"></div><span>100%</span></div>
+          </div>
+          <div class="treemap" id="fossil-map"></div>
         </section>
 
         <section id="view-fossils" hidden>
@@ -156,76 +165,107 @@ if ($route === '/d3.min.js') {
         <script>
         const $ = id => document.getElementById(id);
         const load = url => fetch(url).then(r => r.ok ? r.json() : r.text().then(t => Promise.reject(new Error(t))));
+        const once = url => { let promise = null; return () => promise ??= load(url); }; // each JSON is fetched at most once
+        const tree = once('data.json');
+        const fossilData = once('fossils.json');
         const failed = (where, what, error) => {
           const p = document.createElement('p');
           p.className = 'empty';
           p.textContent = 'Could not load the ' + what + ': ' + error.message;
           where.replaceChildren(p);
         };
-
-        // ---- Age map ----
-        const interpolate = d3.interpolateYlOrBr;
         const years = days => (days / 365.25).toFixed(1) + ' years';
+        const ramp = (el, interpolate) => {
+          el.style.background = 'linear-gradient(to right, ' + d3.range(0, 1.01, 0.1).map(t => interpolate(t)).join(', ') + ')';
+        };
         const tip = $('tip');
-        let drawMap = null;
 
-        function showMap() {
-          if (drawMap) { drawMap(); return; }
-          drawMap = () => {};
-          load('data.json').then(data => {
-            const ages = [];
-            (function walk(n) { n.children ? n.children.forEach(walk) : n.avg_age_days !== null && ages.push(n.avg_age_days); })(data);
-            if (ages.length === 0) {
-              $('map').innerHTML = '<p class="empty">This dig has no files.</p>';
+        // ---- Treemaps: files sized by lines; fill(file) is a color or null, tipText(file) the tooltip ----
+        function treemap(el, data, fill, tipText) {
+          return () => {
+            if (el.closest('section').hidden) return;
+            if (data.children.length === 0) {
+              el.innerHTML = '<p class="empty">This dig has no files.</p>';
               return;
             }
-            const color = d3.scaleSequential([0, d3.max(ages) || 1], interpolate);
-            $('ramp').style.background = 'linear-gradient(to right, ' + d3.range(0, 1.01, 0.1).map(t => interpolate(t)).join(', ') + ')';
-            $('oldest').textContent = years(d3.max(ages));
+            const width = Math.max(320, window.innerWidth - 32);
+            const height = Math.max(320, window.innerHeight - el.getBoundingClientRect().top - 16);
+            const root = d3.treemap().size([width, height]).paddingOuter(3).paddingTop(d => d.depth > 0 ? 16 : 0).paddingInner(1).round(true)(
+              d3.hierarchy(data).sum(d => d.children ? 0 : Math.max(d.lines, 1)).sort((a, b) => b.value - a.value));
 
-            drawMap = () => {
-              if ($('view-map').hidden) return;
-              const width = Math.max(320, window.innerWidth - 32);
-              const height = Math.max(320, window.innerHeight - $('map').getBoundingClientRect().top - 16);
-              const root = d3.treemap().size([width, height]).paddingOuter(3).paddingTop(d => d.depth > 0 ? 16 : 0).paddingInner(1).round(true)(
-                d3.hierarchy(data).sum(d => d.children ? 0 : Math.max(d.lines, 1)).sort((a, b) => b.value - a.value));
+            const svg = d3.select(el).html('').append('svg').attr('width', width).attr('height', height);
+            const folders = svg.selectAll('g.f').data(root.descendants().filter(d => d.children && d.depth > 0)).join('g');
+            folders.append('rect').attr('class', 'folder')
+              .attr('x', d => d.x0).attr('y', d => d.y0).attr('width', d => d.x1 - d.x0).attr('height', d => d.y1 - d.y0);
+            folders.filter(d => d.x1 - d.x0 > 40).append('text').attr('class', 'folder-label')
+              .attr('x', d => d.x0 + 4).attr('y', d => d.y0 + 12).text(d => d.data.name);
 
-              const svg = d3.select('#map').html('').append('svg').attr('width', width).attr('height', height);
-              const folders = svg.selectAll('g.f').data(root.descendants().filter(d => d.children && d.depth > 0)).join('g');
-              folders.append('rect').attr('class', 'folder')
-                .attr('x', d => d.x0).attr('y', d => d.y0).attr('width', d => d.x1 - d.x0).attr('height', d => d.y1 - d.y0);
-              folders.filter(d => d.x1 - d.x0 > 40).append('text').attr('class', 'folder-label')
-                .attr('x', d => d.x0 + 4).attr('y', d => d.y0 + 12).text(d => d.data.name);
+            const files = svg.selectAll('g.l').data(root.leaves()).join('g');
+            files.append('rect')
+              .attr('x', d => d.x0).attr('y', d => d.y0).attr('width', d => d.x1 - d.x0).attr('height', d => d.y1 - d.y0)
+              .attr('fill', d => fill(d.data) ?? 'var(--none)')
+              .on('mousemove', (event, d) => {
+                tip.textContent = tipText(d.data);
+                tip.style.display = 'block';
+                tip.style.left = Math.min(event.clientX + 12, window.innerWidth - tip.offsetWidth - 8) + 'px';
+                tip.style.top = Math.min(event.clientY + 12, window.innerHeight - tip.offsetHeight - 8) + 'px';
+              })
+              .on('mouseleave', () => { tip.style.display = 'none'; });
+            files.filter(d => d.x1 - d.x0 > 60 && d.y1 - d.y0 > 16).append('text').attr('class', 'file-label')
+              .attr('x', d => d.x0 + 4).attr('y', d => d.y0 + 13)
+              .attr('fill', d => { const c = fill(d.data); return c && d3.hsl(c).l < 0.5 ? '#fff' : '#222'; })
+              .text(d => d.data.name);
+          };
+        }
 
-              const files = svg.selectAll('g.l').data(root.leaves()).join('g');
-              files.append('rect')
-                .attr('x', d => d.x0).attr('y', d => d.y0).attr('width', d => d.x1 - d.x0).attr('height', d => d.y1 - d.y0)
-                .attr('fill', d => d.data.avg_age_days === null ? 'var(--none)' : color(d.data.avg_age_days))
-                .on('mousemove', (event, d) => {
-                  const f = d.data;
-                  tip.textContent = f.path + '\n'
-                    + 'average age  ' + (f.avg_age_days === null ? '-' : years(f.avg_age_days)) + '\n'
-                    + 'born         ' + (f.born_at ? f.born_at.slice(0, 10) : '-') + '\n'
-                    + 'changes      ' + f.change_count + '\n'
-                    + 'lines        ' + f.lines;
-                  tip.style.display = 'block';
-                  tip.style.left = Math.min(event.clientX + 12, window.innerWidth - tip.offsetWidth - 8) + 'px';
-                  tip.style.top = Math.min(event.clientY + 12, window.innerHeight - tip.offsetHeight - 8) + 'px';
-                })
-                .on('mouseleave', () => { tip.style.display = 'none'; });
-              files.filter(d => d.x1 - d.x0 > 60 && d.y1 - d.y0 > 16).append('text').attr('class', 'file-label')
-                .attr('x', d => d.x0 + 4).attr('y', d => d.y0 + 13)
-                .attr('fill', d => d.data.avg_age_days !== null && d3.hsl(color(d.data.avg_age_days)).l < 0.5 ? '#fff' : '#222')
-                .text(d => d.data.name);
-            };
-            drawMap();
-          }).catch(error => failed($('map'), 'age map', error));
+        const ageMap = () => tree().then(data => {
+          const ages = [];
+          (function walk(n) { n.children ? n.children.forEach(walk) : n.avg_age_days !== null && ages.push(n.avg_age_days); })(data);
+          const color = d3.scaleSequential([0, d3.max(ages) || 1], d3.interpolateYlOrBr);
+          ramp($('age-ramp'), d3.interpolateYlOrBr);
+          $('oldest').textContent = ages.length ? years(d3.max(ages)) : '-';
+
+          return treemap($('age-map'), data, f => f.avg_age_days === null ? null : color(f.avg_age_days), f => f.path + '\n'
+            + 'average age  ' + (f.avg_age_days === null ? '-' : years(f.avg_age_days)) + '\n'
+            + 'born         ' + (f.born_at ? f.born_at.slice(0, 10) : '-') + '\n'
+            + 'changes      ' + f.change_count + '\n'
+            + 'lines        ' + f.lines);
+        });
+
+        const fossilMap = () => Promise.all([tree(), fossilData()]).then(([data, { fossils }]) => {
+          // Lines inside fossils per file. A fossil class and its fossil methods overlap, so merge the line ranges.
+          const stats = new Map();
+          for (const [path, list] of d3.group(fossils, f => f.path)) {
+            let covered = 0, end = 0;
+            for (const [start, stop] of list.map(f => [f.line, f.end_line]).sort((a, b) => a[0] - b[0])) {
+              if (stop > end) { covered += stop - Math.max(start, end + 1) + 1; end = stop; }
+            }
+            stats.set(path, { covered, names: list.map(f => f.fqn) });
+          }
+          const share = f => Math.min(1, (stats.get(f.path)?.covered ?? 0) / Math.max(f.lines, 1));
+          ramp($('fossil-ramp'), d3.interpolateReds);
+
+          return treemap($('fossil-map'), data, f => d3.interpolateReds(share(f)), f => {
+            const s = stats.get(f.path) ?? { covered: 0, names: [] };
+            return f.path + '\n'
+              + 'fossil lines  ' + s.covered + ' of ' + f.lines + ' (' + Math.round(share(f) * 100) + '%)\n'
+              + 'fossils       ' + s.names.length
+              + s.names.slice(0, 5).map(n => '\n  ' + n).join('')
+              + (s.names.length > 5 ? '\n  … and ' + (s.names.length - 5) + ' more' : '');
+          });
+        });
+
+        const maps = {}; // view => draw function, once its data is loaded
+        function showMap(view, build, el) {
+          if (maps[view]) { maps[view](); return; }
+          maps[view] = () => {};
+          build().then(draw => { maps[view] = draw; draw(); }).catch(error => failed(el, 'map', error));
         }
 
         let timer;
-        window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(() => drawMap && drawMap(), 100); });
+        window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(() => Object.values(maps).forEach(draw => draw()), 100); });
 
-        // ---- Fossils ----
+        // ---- Fossils list ----
         const MAX_ROWS = 500; // keeps the DOM fast on big projects; searching narrows it down
         const LISTS = {
           fossils: {
@@ -240,13 +280,11 @@ if ($route === '/d3.min.js') {
           },
         };
         let fossils = null; // null until loaded
-        let requested = false;
         let list = 'fossils';
 
         function showFossils() {
-          if (requested) return;
-          requested = true;
-          load('fossils.json').then(data => {
+          fossilData().then(data => {
+            if (fossils) return;
             fossils = data;
             $('n-fossils').textContent = '(' + data.fossils.length + ')';
             $('n-living').textContent = '(' + data.living.length + ')';
@@ -296,12 +334,14 @@ if ($route === '/d3.min.js') {
         }));
 
         // ---- Tabs ----
+        const VIEWS = ['map', 'fossil-map', 'fossils'];
         function route() {
-          const view = location.hash === '#fossils' ? 'fossils' : 'map';
-          $('view-map').hidden = view !== 'map';
-          $('view-fossils').hidden = view !== 'fossils';
+          const view = VIEWS.find(v => location.hash === '#' + v) ?? 'map';
+          VIEWS.forEach(v => { $('view-' + v).hidden = v !== view; });
           document.querySelectorAll('nav a').forEach(a => a.dataset.view === view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-          view === 'map' ? showMap() : showFossils();
+          if (view === 'map') showMap(view, ageMap, $('age-map'));
+          else if (view === 'fossil-map') showMap(view, fossilMap, $('fossil-map'));
+          else showFossils();
         }
         window.addEventListener('hashchange', route);
         route();

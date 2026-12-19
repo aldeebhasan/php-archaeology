@@ -16,7 +16,7 @@ final class FossilsData
 {
     /**
      * @return array{
-     *     fossils: list<array{fqn: string, kind: string, last_changed: string, confidence: string, path: string, line: int}>,
+     *     fossils: list<array{fqn: string, kind: string, last_changed: string, confidence: string, path: string, line: int, end_line: int}>,
      *     living: list<array{fqn: string, kind: string, path: string, line: int}>
      * }
      */
@@ -30,6 +30,7 @@ final class FossilsData
                 'confidence' => $f->confidence->value,
                 'path' => $f->artifact->path,
                 'line' => $f->artifact->startLine,
+                'end_line' => $f->artifact->endLine, // the fossil map shades these lines
             ], (new FossilDetector($db, $config, $now))->detect()),
             'living' => array_map(static fn (Artifact $a): array => [
                 'fqn' => $a->fqn,

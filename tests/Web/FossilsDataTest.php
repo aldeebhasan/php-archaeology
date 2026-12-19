@@ -38,7 +38,7 @@ final class FossilsDataTest extends TestCase
 
         self::assertCount(6, $data['fossils']);
         self::assertSame(
-            ['fqn' => 'Acme\Legacy\FaxGateway', 'kind' => 'class', 'last_changed' => '2018-01-15', 'confidence' => 'high', 'path' => 'src/Legacy/FaxGateway.php', 'line' => 5],
+            ['fqn' => 'Acme\Legacy\FaxGateway', 'kind' => 'class', 'last_changed' => '2018-01-15', 'confidence' => 'high', 'path' => 'src/Legacy/FaxGateway.php', 'line' => 5, 'end_line' => 11],
             $data['fossils'][0],
         );
         self::assertSame([['fqn' => 'Acme\Support\Money', 'kind' => 'class', 'path' => 'src/Support/Money.php', 'line' => 5]], $data['living']);

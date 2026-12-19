@@ -50,7 +50,7 @@ Each dig reads the committed code at `HEAD`, so uncommitted changes are not part
 | `excavate` | Reads `git log` and `git blame`, parses every PHP file, and stores files, artifacts (classes, interfaces, traits, enums, functions, methods), line ages and references. Files that fail to parse are skipped with a warning. | |
 | `report` | Summary of the last dig, the 10 oldest artifacts and the top erosion zones. | |
 | `fossils` | Table of fossils, oldest first, with confidence and `path:line`. | `--confidence=high\|medium\|low` minimum level (default `low`), `--limit=50` |
-| `serve` | Starts PHP's built-in server with two screens: the **age map**, a treemap of your files sized by lines and colored by the average age of their lines, and **fossils**, a searchable list of fossils and living fossils, filterable by artifact type and confidence. | `--host=127.0.0.1`, `--port=8080` |
+| `serve` | Starts PHP's built-in server with three screens: the **age map**, a treemap of your files sized by lines and colored by the average age of their lines; the **fossil map**, the same treemap colored by the share of each file's lines inside fossils; and **fossils**, a searchable list of fossils and living fossils, filterable by artifact type and confidence. | `--host=127.0.0.1`, `--port=8080` |
 
 A Composer script makes it a one-liner for the whole team:
 
@@ -113,7 +113,7 @@ A **living fossil** was born at least `living_fossil_min_years` ago, has not cha
 
 An **erosion zone** is a file in the top `erosion_top_percent` by number of commits that changed it.
 
-## The age map and fossils screens
+## The `serve` screens
 
 `archaeo serve` binds to `127.0.0.1` by default. Use `--host=0.0.0.0` only if you want others on your network to see it (you get a warning). The server opens the dig database read-only and serves only the map page, its data and D3; it never serves your project's files. Press Ctrl+C to stop it.
 
