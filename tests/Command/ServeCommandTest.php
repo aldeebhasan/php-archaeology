@@ -39,7 +39,10 @@ final class ServeCommandTest extends TestCase
         $router = (string) realpath(__DIR__ . '/../../resources/web/index.php');
         self::assertNotNull($this->started);
         self::assertSame((new Process([PHP_BINARY, '-S', '127.0.0.1:9001', $router]))->getCommandLine(), $this->started->getCommandLine());
-        self::assertSame(['ARCHAEO_DB' => realpath($this->repo) . '/.archaeology/dig.sqlite'], $this->started->getEnv());
+        self::assertSame(
+            ['ARCHAEO_DB' => realpath($this->repo) . '/.archaeology/dig.sqlite', 'ARCHAEO_ROOT' => realpath($this->repo)],
+            $this->started->getEnv(),
+        );
         self::assertSame(dirname($router), $this->started->getWorkingDirectory());
         self::assertNull($this->started->getTimeout());
         self::assertStringContainsString('http://127.0.0.1:9001', $display);

@@ -44,7 +44,10 @@ final class ServeCommand extends BaseCommand
 
         // D18. The cwd is the router's folder, not the project, so the server's document root holds no project files.
         $router = (string) realpath(self::ROUTER);
-        $process = new Process([PHP_BINARY, '-S', "{$host}:{$port}", $router], dirname($router), ['ARCHAEO_DB' => $this->project->dbPath], null, null);
+        $process = new Process([PHP_BINARY, '-S', "{$host}:{$port}", $router], dirname($router), [
+            'ARCHAEO_DB' => $this->project->dbPath,
+            'ARCHAEO_ROOT' => $this->project->root, // the fossils screen reads archaeology.php
+        ], null, null);
 
         $io = new SymfonyStyle($input, $output);
         if (!in_array($host, ['127.0.0.1', 'localhost', '::1'], true)) {

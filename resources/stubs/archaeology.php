@@ -16,6 +16,8 @@ return [
         'App\\Console\\Commands\\*',
         'App\\Listeners\\*',
         '*Test',
+        '*Attribute',
+        '*scope*',
     ],
 
     // Thresholds

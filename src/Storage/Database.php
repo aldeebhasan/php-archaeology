@@ -32,6 +32,16 @@ final readonly class Database
         return $db;
     }
 
+    /** For the age map server (D24). Skips migrations: it cannot write, and the dig that made the file ran them. */
+    public static function openReadOnly(string $path): self
+    {
+        $flags = class_exists(\Pdo\Sqlite::class) // PHP 8.4+; 8.5 deprecates the PDO::SQLITE_* constants
+            ? [\Pdo\Sqlite::ATTR_OPEN_FLAGS => \Pdo\Sqlite::OPEN_READONLY]
+            : [\PDO::SQLITE_ATTR_OPEN_FLAGS => \PDO::SQLITE_OPEN_READONLY];
+
+        return new self(new \PDO('sqlite:' . $path, null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION] + $flags));
+    }
+
     /** D16: every dig rebuilds from scratch; only the dig history survives. */
     public function reset(): void
     {

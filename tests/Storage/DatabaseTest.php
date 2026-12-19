@@ -47,6 +47,16 @@ final class DatabaseTest extends TestCase
         self::assertSame(1, $this->scalar($db, 'SELECT COUNT(*) FROM digs'));
     }
 
+    public function testReadOnlyCanReadButNeverWrite(): void
+    {
+        Database::open($this->path)->pdo->exec("INSERT INTO digs (head_commit, status, started_at) VALUES ('abc', 'finished', '2024-01-01T00:00:00Z')");
+        $db = Database::openReadOnly($this->path);
+
+        self::assertSame(1, $this->scalar($db, 'SELECT COUNT(*) FROM digs'));
+        $this->expectExceptionMessage('readonly');
+        $db->pdo->exec('DELETE FROM digs');
+    }
+
     public function testResetKeepsDigsAndDeletesEverythingElse(): void
     {
         $db = Database::open($this->path);
