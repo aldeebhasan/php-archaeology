@@ -17,6 +17,7 @@ $app->addCommands([
     new Command\InitCommand(),
     new Command\ExcavateCommand(),
     new Command\FossilsCommand(),
+    new Command\ReportCommand(),
 ]);
 
 $app->run();
