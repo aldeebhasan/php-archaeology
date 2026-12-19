@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace CodeArchaeology\Tests\Support;
 
+use CodeArchaeology\Command\ExcavateCommand;
+use CodeArchaeology\Storage\Database;
+use Symfony\Component\Console\Tester\CommandTester;
+
 /** Shared scripted repos. Phases 2–4 assert against the facts documented here, so change them only together. */
 final class Scenarios
 {
@@ -34,6 +38,22 @@ final class Scenarios
      * - Entry point: `Acme\Http\Controllers\HomeController` is unreferenced; only an `entry_points` match keeps it off the fossil list.
      * - Not dug by default config: README.md (not .php), vendor/acme/lib/Helper.php (excluded).
      */
+    /** Runs a full `excavate` in $repo (as a host project with $config as its archaeology.php) and opens the dig. */
+    public static function dig(string $repo, string $config = '<?php return [];'): Database
+    {
+        file_put_contents($repo . '/composer.json', '{}');
+        file_put_contents($repo . '/archaeology.php', $config);
+        $cwd = (string) getcwd();
+        chdir($repo);
+        try {
+            (new CommandTester(new ExcavateCommand()))->execute([]);
+        } finally {
+            chdir($cwd);
+        }
+
+        return Database::open($repo . '/.archaeology/dig.sqlite');
+    }
+
     public static function acme(): string
     {
         return GitRepoBuilder::create()

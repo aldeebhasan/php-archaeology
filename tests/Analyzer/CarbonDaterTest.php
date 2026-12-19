@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace CodeArchaeology\Tests\Analyzer;
 
 use CodeArchaeology\Analyzer\CarbonDater;
-use CodeArchaeology\Command\ExcavateCommand;
 use CodeArchaeology\Storage\Database;
 use CodeArchaeology\Tests\Support\GitRepoBuilder;
 use CodeArchaeology\Tests\Support\Scenarios;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\Console\Tester\CommandTester;
 
 final class CarbonDaterTest extends TestCase
 {
@@ -49,16 +47,7 @@ final class CarbonDaterTest extends TestCase
     /** A full dig, with the dates cleared so only CarbonDater can set them. */
     private function digWithArtifacts(): Database
     {
-        file_put_contents($this->repo . '/composer.json', '{}');
-        $cwd = (string) getcwd();
-        chdir($this->repo);
-        try {
-            (new CommandTester(new ExcavateCommand()))->execute([]);
-        } finally {
-            chdir($cwd);
-        }
-
-        $db = Database::open($this->repo . '/.archaeology/dig.sqlite');
+        $db = Scenarios::dig($this->repo);
         $db->pdo->exec('UPDATE artifacts SET born_at = NULL, last_changed_at = NULL, author_count = NULL');
 
         return $db;
