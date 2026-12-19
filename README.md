@@ -1,0 +1,142 @@
+# Code Archaeology
+
+Dig through the git history of your PHP project. Find **fossils** (code nothing uses any more), **living fossils** (old code everything still depends on) and **erosion zones** (files that never stop changing).
+
+```
+$ vendor/bin/archaeo report
+
+Expedition report: acme/shop
+============================
+
+A summary of the last dig: how old the code is, what looks dead, and where it keeps changing.
+
+Dug on:                2025-05-31
+Artifacts found:       13
+Oldest artifact:       Acme\Legacy\FaxGateway  (born 2018-01-15)
+Fossils:               6 (6 high, 0 medium, 0 low)
+Living fossils:        1
+Top erosion zone:      src/Billing/Invoice.php  (4 changes)
+```
+
+It is a dev-only Composer package with a small footprint: its only runtime dependencies are `symfony/console`, `symfony/process` and `nikic/php-parser`, in wide version ranges, so it fits into your existing `vendor/`.
+
+## Requirements
+
+- PHP 8.2 or newer with `pdo_sqlite`
+- `git` on the `PATH`, and a project with its full git history (not a shallow clone)
+- Symfony Console/Process 6.4, 7 or 8 and php-parser 4.18 or 5 (whatever your project already has)
+
+## Install
+
+```bash
+composer require --dev aldeebhasan/php-archaeology
+vendor/bin/archaeo init        # creates archaeology.php and .archaeology/ (added to .gitignore)
+```
+
+## Usage
+
+```bash
+vendor/bin/archaeo excavate    # dig the history into .archaeology/dig.sqlite
+vendor/bin/archaeo report      # the expedition report
+vendor/bin/archaeo fossils     # probably dead code
+vendor/bin/archaeo serve       # the age map in your browser
+```
+
+Each dig reads the committed code at `HEAD`, so uncommitted changes are not part of it. Run `excavate` again whenever you want fresh results; every dig rebuilds the data from scratch.
+
+| Command | What it does | Options |
+|---|---|---|
+| `init` | Creates `archaeology.php` from a commented template, creates `.archaeology/` and adds it to `.gitignore`. Leaves an existing config alone. | |
+| `excavate` | Reads `git log` and `git blame`, parses every PHP file, and stores files, artifacts (classes, interfaces, traits, enums, functions, methods), line ages and references. Files that fail to parse are skipped with a warning. | |
+| `report` | Summary of the last dig, the 10 oldest artifacts and the top erosion zones. | |
+| `fossils` | Table of fossils, oldest first, with confidence and `path:line`. | `--confidence=high\|medium\|low` minimum level (default `low`), `--limit=50` |
+| `serve` | Starts PHP's built-in server with a treemap of your files, sized by lines and colored by the average age of their lines. | `--host=127.0.0.1`, `--port=8080` |
+
+A Composer script makes it a one-liner for the whole team:
+
+```json
+"scripts": {
+    "dig": ["archaeo excavate", "archaeo report"]
+}
+```
+
+## Configuration
+
+`archaeology.php` in the project root returns an array. Every key is optional; unknown keys and wrong types are reported with a clear error.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `paths` | `['src']` | Folders (or files) to dig, relative to the project root. `*` wildcards allowed. |
+| `exclude` | `['vendor']` | Folders or files to skip. `*` wildcards allowed. |
+| `entry_points` | `['*Test']` | FQN patterns for code the framework calls for you (controllers, commands, listeners…). They and their methods are never fossils. Patterns use `fnmatch`, so `App\\Http\\Controllers\\*` works. |
+| `fossil_min_age_days` | `365` | A fossil must be unchanged for at least this many days. Also the "rarely changed" rule for living fossils. |
+| `living_fossil_min_years` | `3` | A living fossil must be at least this many years old. |
+| `living_fossil_min_refs` | `5` | A living fossil needs at least this many references from other code. |
+| `erosion_top_percent` | `10` | Erosion zones are the top N% of files by number of commits (1–100). |
+
+```php
+<?php
+
+return [
+    'paths' => ['src', 'app'],
+    'exclude' => ['vendor', 'storage', 'bootstrap/cache'],
+    'entry_points' => [
+        'App\\Http\\Controllers\\*',
+        'App\\Console\\Commands\\*',
+        'App\\Listeners\\*',
+        '*Test',
+    ],
+];
+```
+
+## How it decides
+
+The **age** of an artifact comes from `git blame`: it was *born* with its oldest surviving line and *last changed* with its newest.
+
+A **fossil** is an artifact that
+
+1. has no reference from anywhere else in the dug code (references from inside itself, like recursion or a class's own methods, don't count),
+2. has not changed for `fossil_min_age_days`, and
+3. is not a magic method (`__construct`, `__get`…) and does not match `entry_points`.
+
+References are found by static analysis only: `new X`, `X::method()`, `X::CONST`, `X::class`, `extends`, `implements`, trait `use`, `instanceof`, `catch`, type hints and attributes. A call like `$anything->send()` cannot be resolved without type inference, so it counts as a use of **every** method named `send`. That keeps false fossils down.
+
+Because PHP can call code in ways no static tool can see, every fossil gets a **confidence**:
+
+| Confidence | When |
+|---|---|
+| **high** | The project contains no dynamic calls. |
+| **medium** | The project contains dynamic calls somewhere (`$obj->$method()`, `$fn()`, `new $class`, `call_user_func`…), so anything could be called. |
+| **low** | The artifact's name appears in a string literal (`'FaxGateway'`, `'App\Legacy\FaxGateway'`, or for a method its bare name like `'send'`), as in callables, config arrays or container bindings. |
+
+A **living fossil** was born at least `living_fossil_min_years` ago, has not changed for `fossil_min_age_days`, and still has at least `living_fossil_min_refs` references from other code. These are the old foundations: touch them with care.
+
+An **erosion zone** is a file in the top `erosion_top_percent` by number of commits that changed it.
+
+## The age map
+
+`archaeo serve` binds to `127.0.0.1` by default. Use `--host=0.0.0.0` only if you want others on your network to see it (you get a warning). The server opens the dig database read-only and serves only the map page, its data and D3; it never serves your project's files. Press Ctrl+C to stop it.
+
+## Known limits
+
+- **"Probably dead", never "dead".** Framework conventions, magic methods, reflection and string callbacks hide real callers. Use `entry_points` and the confidence levels.
+- **Framework hook methods** that only the framework calls (`configure()`, `handle()`, `boot()`, visitor methods…) look unused. Add patterns like `*::configure` to `entry_points`.
+- **Code used only from outside `paths`** (for example a class only referenced from `routes/` or `config/`) looks unused unless those folders are dug too.
+- **Inherited static calls**: `Child::create()` does not count as a use of `ParentClass::create`.
+- **Renames and moves** look like new code; history before the rename is not followed.
+- **Speed**: `git blame` runs once per file, so the first dig of a large project takes a while.
+- **Shallow clones** (`--depth=1`, common in CI) have no history; `excavate` warns about them. Run `git fetch --unshallow` first.
+
+## Vocabulary
+
+| Term | Meaning |
+|---|---|
+| Dig / excavation | One run of `excavate` over the project's history. |
+| Artifact | A class, interface, trait, enum, function or method. |
+| Fossil | An old artifact nothing references: probably dead code. |
+| Living fossil | An old, unchanged artifact much of the code still depends on. |
+| Erosion zone | A file that changes far more often than the rest. |
+
+## License
+
+MIT. The age map bundles [D3](https://d3js.org) (ISC license, see `resources/web/LICENSE-d3`).
