@@ -6,8 +6,6 @@ namespace CodeArchaeology\Tests\Analyzer;
 
 use CodeArchaeology\Analyzer\CarbonDater;
 use CodeArchaeology\Command\ExcavateCommand;
-use CodeArchaeology\Excavator\GitBlameReader;
-use CodeArchaeology\Parser\ArtifactExtractor;
 use CodeArchaeology\Storage\Database;
 use CodeArchaeology\Tests\Support\GitRepoBuilder;
 use CodeArchaeology\Tests\Support\Scenarios;
@@ -48,7 +46,7 @@ final class CarbonDaterTest extends TestCase
         );
     }
 
-    /** Log + blame via excavate, then the artifacts of every dug file at HEAD. */
+    /** A full dig, with the dates cleared so only CarbonDater can set them. */
     private function digWithArtifacts(): Database
     {
         file_put_contents($this->repo . '/composer.json', '{}');
@@ -61,16 +59,7 @@ final class CarbonDaterTest extends TestCase
         }
 
         $db = Database::open($this->repo . '/.archaeology/dig.sqlite');
-        $files = $db->pdo->query('SELECT id, path FROM files');
-        self::assertNotFalse($files);
-        $insert = $db->pdo->prepare('INSERT INTO artifacts (file_id, kind, fqn, start_line, end_line) VALUES (?, ?, ?, ?, ?)');
-        $blamer = new GitBlameReader($this->repo);
-
-        foreach ($files->fetchAll(\PDO::FETCH_KEY_PAIR) as $id => $path) {
-            foreach (ArtifactExtractor::extract($path, $blamer->source($path)) as $a) {
-                $insert->execute([$id, $a->kind->value, $a->fqn, $a->startLine, $a->endLine]);
-            }
-        }
+        $db->pdo->exec('UPDATE artifacts SET born_at = NULL, last_changed_at = NULL, author_count = NULL');
 
         return $db;
     }

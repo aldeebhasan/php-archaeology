@@ -61,9 +61,42 @@ final class ExcavateCommandTest extends TestCase
         $head = trim((new Process(['git', 'rev-parse', 'HEAD'], $this->repo))->mustRun()->getOutput());
         self::assertSame([[$head, 'finished']], $this->query($pdo, 'SELECT head_commit, status FROM digs')->fetchAll(\PDO::FETCH_NUM));
 
+        // 5 classes + 8 methods; dated by CarbonDater
+        self::assertSame(13, $this->rows($pdo, 'artifacts'));
+        self::assertSame(0, (int) $this->query($pdo, 'SELECT COUNT(*) FROM artifacts WHERE born_at IS NULL')->fetchColumn());
+        self::assertSame(
+            ['2018-01-15T12:00:00Z', '2018-01-15T12:00:00Z', 1],
+            $this->query($pdo, "SELECT born_at, last_changed_at, author_count FROM artifacts WHERE fqn = 'Acme\\Legacy\\FaxGateway'")->fetch(\PDO::FETCH_NUM),
+        );
+
         // composer.json is untracked, so the working tree differs from HEAD
         self::assertStringContainsString('uncommitted', $display);
-        self::assertStringContainsString('5 files', $display);
+        self::assertMatchesRegularExpression('/5 files, 13 artifacts, 6 commits, 0 skipped in [\d.]+s/', $display);
+    }
+
+    public function testSkipsFilesThatDoNotParse(): void
+    {
+        $broken = GitRepoBuilder::create()
+            ->commit('2020-01-01', 'Alice <alice@acme.test>', [
+                'composer.json' => '{}',
+                'src/Good.php' => "<?php\nclass Good {}\n",
+                'src/Broken.php' => "<?php\nclass {\n",
+            ], 'Mixed')
+            ->build();
+        chdir($broken);
+
+        try {
+            $display = $this->excavate();
+            $pdo = new \PDO('sqlite:' . $broken . '/.archaeology/dig.sqlite');
+
+            self::assertSame(['src/Good.php'], $this->query($pdo, 'SELECT path FROM files')->fetchAll(\PDO::FETCH_COLUMN));
+            self::assertSame(['Good'], $this->query($pdo, 'SELECT fqn FROM artifacts')->fetchAll(\PDO::FETCH_COLUMN));
+            self::assertStringContainsString('Skipped src/Broken.php', $display);
+            self::assertStringContainsString('1 skipped', $display);
+        } finally {
+            chdir($this->repo);
+            GitRepoBuilder::remove($broken);
+        }
     }
 
     public function testDiggingAgainRebuildsAndKeepsDigHistory(): void

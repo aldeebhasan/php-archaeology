@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace CodeArchaeology\Command;
 
+use CodeArchaeology\Analyzer\CarbonDater;
 use CodeArchaeology\Excavator\FileFinder;
 use CodeArchaeology\Excavator\GitBlameReader;
 use CodeArchaeology\Excavator\GitLogReader;
 use CodeArchaeology\Model\Commit;
+use CodeArchaeology\Parser\ArtifactExtractor;
 use CodeArchaeology\Project\Config;
 use CodeArchaeology\Storage\Database;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -23,6 +25,7 @@ final class ExcavateCommand extends BaseCommand
 {
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        $started = microtime(true);
         $io = new SymfonyStyle($input, $output);
         $project = $this->project;
         $config = Config::load($project);
@@ -51,10 +54,13 @@ final class ExcavateCommand extends BaseCommand
         foreach ($skipped as $path => $reason) {
             $io->warning("Skipped {$path}: {$reason}");
         }
-        $statement = $db->pdo->query('SELECT COUNT(*) FROM files');
+        $statement = $db->pdo->query('SELECT (SELECT COUNT(*) FROM files), (SELECT COUNT(*) FROM artifacts), (SELECT COUNT(*) FROM commits)');
         assert($statement !== false); // ERRMODE_EXCEPTION throws instead of returning false
-        $count = (int) $statement->fetchColumn();
-        $io->success("Dug {$count} files" . ($skipped === [] ? '.' : ', skipped ' . count($skipped) . '.'));
+        [$files, $artifacts, $commits] = $statement->fetch(\PDO::FETCH_NUM) ?: [0, 0, 0];
+        $io->success(sprintf(
+            'Dug %d files, %d artifacts, %d commits, %d skipped in %.1fs.',
+            $files, $artifacts, $commits, count($skipped), microtime(true) - $started,
+        ));
 
         return Command::SUCCESS;
     }
@@ -80,14 +86,19 @@ final class ExcavateCommand extends BaseCommand
 
         $insertFile = $pdo->prepare('INSERT INTO files (path, line_count, change_count) VALUES (?, ?, ?)');
         $insertLine = $pdo->prepare('INSERT INTO line_ages (file_id, line_number, commit_id) VALUES (?, ?, ?)');
+        $insertArtifact = $pdo->prepare('INSERT INTO artifacts (file_id, kind, fqn, start_line, end_line) VALUES (?, ?, ?, ?, ?)');
         $blamer = new GitBlameReader($root);
         $skipped = [];
 
         foreach ($io->progressIterate((new FileFinder($root, $config->paths, $config->exclude))->find()) as $path) {
             try {
                 $blame = $blamer->blame($path);
+                $artifacts = ArtifactExtractor::extract($path, $blamer->source($path));
             } catch (ProcessFailedException $e) {
-                $skipped[$path] = trim($e->getProcess()->getErrorOutput()) ?: 'git blame failed';
+                $skipped[$path] = trim($e->getProcess()->getErrorOutput()) ?: 'git failed';
+                continue;
+            } catch (\PhpParser\Error $e) {
+                $skipped[$path] = $e->getMessage();
                 continue;
             }
 
@@ -98,7 +109,12 @@ final class ExcavateCommand extends BaseCommand
                 // every blamed commit is reachable from HEAD; the fallback covers a shallow clone's boundary
                 $insertLine->execute([$fileId, $number, $commitIds[$hash] ?? $saveCommit($blame->commits[$hash])]);
             }
+            foreach ($artifacts as $a) {
+                $insertArtifact->execute([$fileId, $a->kind->value, $a->fqn, $a->startLine, $a->endLine]);
+            }
         }
+
+        (new CarbonDater($db))->date();
 
         return $skipped;
     }
