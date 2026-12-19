@@ -47,7 +47,7 @@ CREATE TABLE artifact_references (
     id               INTEGER PRIMARY KEY,
     from_artifact_id INTEGER REFERENCES artifacts(id),
     to_fqn           TEXT NOT NULL COLLATE NOCASE,  -- D11
-    kind             TEXT NOT NULL          -- call | new | static | extends | implements | type_hint | dynamic | string
+    kind             TEXT NOT NULL          -- Model\Reference::$kind
 );
 
 CREATE INDEX idx_refs_to ON artifact_references(to_fqn);

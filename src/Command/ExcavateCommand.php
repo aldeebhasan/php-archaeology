@@ -10,6 +10,7 @@ use CodeArchaeology\Excavator\GitBlameReader;
 use CodeArchaeology\Excavator\GitLogReader;
 use CodeArchaeology\Model\Commit;
 use CodeArchaeology\Parser\ArtifactExtractor;
+use CodeArchaeology\Parser\ReferenceCollector;
 use CodeArchaeology\Project\Config;
 use CodeArchaeology\Storage\Database;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -87,13 +88,15 @@ final class ExcavateCommand extends BaseCommand
         $insertFile = $pdo->prepare('INSERT INTO files (path, line_count, change_count) VALUES (?, ?, ?)');
         $insertLine = $pdo->prepare('INSERT INTO line_ages (file_id, line_number, commit_id) VALUES (?, ?, ?)');
         $insertArtifact = $pdo->prepare('INSERT INTO artifacts (file_id, kind, fqn, start_line, end_line) VALUES (?, ?, ?, ?, ?)');
+        $insertReference = $pdo->prepare('INSERT INTO artifact_references (from_artifact_id, to_fqn, kind) VALUES (?, ?, ?)');
         $blamer = new GitBlameReader($root);
         $skipped = [];
 
         foreach ($io->progressIterate((new FileFinder($root, $config->paths, $config->exclude))->find()) as $path) {
             try {
                 $blame = $blamer->blame($path);
-                $artifacts = ArtifactExtractor::extract($path, $blamer->source($path));
+                $references = new ReferenceCollector();
+                $artifacts = ArtifactExtractor::extract($path, $blamer->source($path), $references);
             } catch (ProcessFailedException $e) {
                 $skipped[$path] = trim($e->getProcess()->getErrorOutput()) ?: 'git failed';
                 continue;
@@ -109,8 +112,14 @@ final class ExcavateCommand extends BaseCommand
                 // every blamed commit is reachable from HEAD; the fallback covers a shallow clone's boundary
                 $insertLine->execute([$fileId, $number, $commitIds[$hash] ?? $saveCommit($blame->commits[$hash])]);
             }
+            /** @var array<string, int> $artifactIds fqn => id, within this file */
+            $artifactIds = [];
             foreach ($artifacts as $a) {
                 $insertArtifact->execute([$fileId, $a->kind->value, $a->fqn, $a->startLine, $a->endLine]);
+                $artifactIds[$a->fqn] = (int) $pdo->lastInsertId();
+            }
+            foreach ($references->references as $r) {
+                $insertReference->execute([$r->fromFqn === null ? null : $artifactIds[$r->fromFqn] ?? null, $r->toFqn, $r->kind]);
             }
         }
 

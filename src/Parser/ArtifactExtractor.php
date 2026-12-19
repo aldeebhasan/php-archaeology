@@ -9,6 +9,7 @@ use CodeArchaeology\Model\ArtifactKind;
 use PhpParser\Node;
 use PhpParser\Node\Stmt;
 use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\NodeVisitorAbstract;
 
@@ -26,15 +27,19 @@ final class ArtifactExtractor extends NodeVisitorAbstract
     }
 
     /**
+     * @param NodeVisitor ...$visitors more visitors for the same traversal, such as ReferenceCollector
      * @return list<Artifact> in source order
      * @throws \PhpParser\Error on a syntax error
      */
-    public static function extract(string $path, string $source): array
+    public static function extract(string $path, string $source, NodeVisitor ...$visitors): array
     {
         $extractor = new self($path);
         $traverser = new NodeTraverser();
         $traverser->addVisitor(new NameResolver());
         $traverser->addVisitor($extractor);
+        foreach ($visitors as $visitor) {
+            $traverser->addVisitor($visitor);
+        }
         $traverser->traverse(ParserFactory::create()->parse($source) ?? []);
 
         return $extractor->artifacts;

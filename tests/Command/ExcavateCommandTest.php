@@ -69,6 +69,17 @@ final class ExcavateCommandTest extends TestCase
             $this->query($pdo, "SELECT born_at, last_changed_at, author_count FROM artifacts WHERE fqn = 'Acme\\Legacy\\FaxGateway'")->fetch(\PDO::FETCH_NUM),
         );
 
+        // references point back at the artifact they sit in
+        $inbound = $pdo->prepare("SELECT COUNT(*) FROM artifact_references r JOIN artifacts a ON a.id = r.from_artifact_id
+            WHERE r.to_fqn = ? AND a.fqn NOT LIKE ? || '%'");
+        $count = static function (string $fqn) use ($inbound): int {
+            $inbound->execute([$fqn, $fqn]);
+
+            return (int) $inbound->fetchColumn();
+        };
+        self::assertSame(8, $count('Acme\Support\Money'));
+        self::assertSame(0, $count('Acme\Legacy\FaxGateway'));
+
         // composer.json is untracked, so the working tree differs from HEAD
         self::assertStringContainsString('uncommitted', $display);
         self::assertMatchesRegularExpression('/5 files, 13 artifacts, 6 commits, 0 skipped in [\d.]+s/', $display);
