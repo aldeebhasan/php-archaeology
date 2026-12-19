@@ -16,6 +16,7 @@ $app = new Application('Code Archaeology', '0.1.0');
 $app->addCommands([
     new Command\InitCommand(),
     new Command\ExcavateCommand(),
+    new Command\FossilsCommand(),
 ]);
 
 $app->run();

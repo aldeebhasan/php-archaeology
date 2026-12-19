@@ -1,0 +1,67 @@
+<?php
+
+declare(strict_types=1);
+
+namespace CodeArchaeology\Command;
+
+use CodeArchaeology\Analyzer\FossilDetector;
+use CodeArchaeology\Model\Confidence;
+use CodeArchaeology\Model\Fossil;
+use CodeArchaeology\Project\Config;
+use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidOptionException;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Style\SymfonyStyle;
+
+#[AsCommand(name: 'fossils', description: 'List probably dead code: old artifacts nothing references')]
+final class FossilsCommand extends BaseCommand
+{
+    protected function configure(): void
+    {
+        $this
+            ->addOption('confidence', null, InputOption::VALUE_REQUIRED, 'Minimum confidence: high, medium or low', 'low')
+            ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Show at most this many fossils', '50');
+    }
+
+    protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        $levels = Confidence::cases(); // high to low
+        $min = Confidence::tryFrom((string) $input->getOption('confidence'))
+            ?? throw new InvalidOptionException('--confidence must be high, medium or low.');
+        $limit = filter_var($input->getOption('limit'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            ?: throw new InvalidOptionException('--limit must be a whole number of at least 1.');
+        $allowed = array_slice($levels, 0, (int) array_search($min, $levels, true) + 1);
+
+        $io = new SymfonyStyle($input, $output);
+        [$db] = $this->lastDig();
+        $fossils = array_values(array_filter(
+            (new FossilDetector($db, Config::load($this->project), $this->now))->detect(),
+            static fn (Fossil $f): bool => in_array($f->confidence, $allowed, true),
+        ));
+
+        if ($fossils === []) {
+            $io->success("No fossils with {$min->value} confidence or better.");
+
+            return Command::SUCCESS;
+        }
+
+        $io->table(
+            ['Artifact', 'Kind', 'Last changed', 'Confidence', 'Location'],
+            array_map(static fn (Fossil $f): array => [
+                $f->artifact->fqn,
+                $f->artifact->kind->value,
+                substr($f->lastChangedAt, 0, 10),
+                $f->confidence->value,
+                "{$f->artifact->path}:{$f->artifact->startLine}",
+            ], array_slice($fossils, 0, $limit)),
+        );
+        $io->writeln(count($fossils) > $limit
+            ? sprintf('Showing the %d oldest of %d fossils. Use --limit to see more.', $limit, count($fossils))
+            : sprintf('%d fossils.', count($fossils)));
+
+        return Command::SUCCESS;
+    }
+}
