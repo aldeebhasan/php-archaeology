@@ -59,6 +59,8 @@ final class ReportCommandTest extends TestCase
         Expedition report: acme/shop
         ============================
 
+        A summary of the last dig: how old the code is, what looks dead, and where it keeps changing.
+
         Dug on:                2025-05-31
         Artifacts found:       13
         Oldest artifact:       Acme\Legacy\FaxGateway  (born 2018-01-15)
@@ -68,6 +70,8 @@ final class ReportCommandTest extends TestCase
 
         Oldest artifacts
         ----------------
+
+        The 10 classes, methods and functions born first, dated by their oldest line still in HEAD.
 
          --------------------------------------------- -------- ------------ ------------------------------------------- 
           Artifact                                      Kind     Born         Location                                   
@@ -86,6 +90,8 @@ final class ReportCommandTest extends TestCase
 
         Erosion zones
         -------------
+
+        The files changed most often (top 10% by commits). Code that keeps changing is often fragile or does too much.
 
          ------------------------- --------- 
           File                      Changes  

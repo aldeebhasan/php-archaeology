@@ -40,6 +40,7 @@ final class ReportCommand extends BaseCommand
         $erosion = array_slice((new ErosionDetector($db, $config))->detect(), 0, self::TOP, true);
 
         $io->title('Expedition report: ' . $this->projectName());
+        $io->writeln(['<fg=gray>A summary of the last dig: how old the code is, what looks dead, and where it keeps changing.</>', '']);
         $line = static fn (string $label, string $value) => $io->writeln(sprintf('%-22s %s', $label . ':', $value));
         $line('Dug on', substr($dugAt, 0, 10));
         $line('Artifacts found', number_format((int) $count->fetchColumn()));
@@ -53,12 +54,14 @@ final class ReportCommand extends BaseCommand
         $line('Top erosion zone', $erosion === [] ? '-' : array_key_first($erosion) . '  (' . reset($erosion) . ' changes)');
 
         $io->section('Oldest artifacts');
+        $io->writeln(['<fg=gray>The ' . self::TOP . ' classes, methods and functions born first, dated by their oldest line still in HEAD.</>', '']);
         $io->table(['Artifact', 'Kind', 'Born', 'Location'], array_map(
             static fn (array $a): array => [$a[0], $a[1], substr($a[2], 0, 10), "{$a[3]}:{$a[4]}"],
             $oldest,
         ));
 
         $io->section('Erosion zones');
+        $io->writeln(["<fg=gray>The files changed most often (top {$config->erosionTopPercent}% by commits). Code that keeps changing is often fragile or does too much.</>", '']);
         $io->table(['File', 'Changes'], array_map(null, array_keys($erosion), array_values($erosion)));
 
         return Command::SUCCESS;
