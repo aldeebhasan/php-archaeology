@@ -10,13 +10,19 @@ use Symfony\Component\Process\Process;
 /** Which commit last touched each line of a file at HEAD (D5). Paths are relative to the project root. */
 final readonly class GitBlameReader
 {
+    private const IGNORE_REVS = '.git-blame-ignore-revs';
+
     public function __construct(private string $repoPath)
     {
     }
 
     public function blame(string $path): Blame
     {
-        return self::parse($this->git('blame', '--line-porcelain', 'HEAD', '--', $path));
+        // D26: -w skips whitespace-only changes, -M/-C follow lines moved within and between files,
+        // and the ignore-revs file (git's convention) lists mass-edit commits such as code style runs.
+        $ignore = is_file($this->repoPath . '/' . self::IGNORE_REVS) ? ['--ignore-revs-file', self::IGNORE_REVS] : [];
+
+        return self::parse($this->git(...['blame', '--line-porcelain', '-w', '-M', '-C', ...$ignore, 'HEAD', '--', $path]));
     }
 
     public function source(string $path): string

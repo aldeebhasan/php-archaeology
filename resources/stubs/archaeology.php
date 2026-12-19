@@ -13,8 +13,10 @@ return [
     // Code the framework calls for you — never mark these as fossils (default: ['*Test'])
     'entry_points' => [
         'App\\Http\\Controllers\\*',
+        'App\\Http\\Middleware\\*',
         'App\\Console\\Commands\\*',
         'App\\Listeners\\*',
+        'App\\Policies\\*',
         '*Test',
         '*Attribute',
         '*scope*',
