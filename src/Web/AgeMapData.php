@@ -27,24 +27,37 @@ final class AgeMapData
         foreach ($rows->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $folders = explode('/', $row['path']);
             $file = array_pop($folders);
-            $node = &$root;
-            foreach ($folders as $folder) {
-                $node = &$node['children'][$folder]; // keyed by name while building, lists at the end
-                $node['name'] ??= $folder;
-                $node['children'] ??= [];
-            }
-            $node['children'][$file] = [
+            $root = self::insert($root, $folders, [
                 'name' => $file,
                 'path' => $row['path'],
                 'lines' => (int) $row['line_count'],
                 'change_count' => (int) $row['change_count'],
                 'avg_age_days' => $row['avg_age_days'] === null ? null : round((float) $row['avg_age_days'], 1), // null: empty file
                 'born_at' => $row['born_at'],
-            ];
-            unset($node);
+            ]);
         }
 
         return self::lists($root);
+    }
+
+    /**
+     * Children are keyed by name while building; lists() turns them into lists at the end.
+     *
+     * @param array<string, mixed> $node
+     * @param list<string> $folders
+     * @param array<string, mixed> $file
+     * @return array<string, mixed>
+     */
+    private static function insert(array $node, array $folders, array $file): array
+    {
+        $folder = array_shift($folders);
+        if ($folder === null) {
+            $node['children'][$file['name']] = $file;
+        } else {
+            $node['children'][$folder] = self::insert($node['children'][$folder] ?? ['name' => $folder, 'children' => []], $folders, $file);
+        }
+
+        return $node;
     }
 
     /**
