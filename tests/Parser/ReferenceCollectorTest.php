@@ -45,11 +45,11 @@ final class ReferenceCollectorTest extends TestCase
         ];
         yield 'dynamic forms' => [
             '$o->$m(); $f(); new $c; X::$m();',
-            [[null, '*', 'dynamic'], [null, '*', 'dynamic'], [null, '*', 'dynamic'], [null, 'App\X', 'static'], [null, '*', 'dynamic']],
+            [[null, '*::', 'dynamic'], [null, '*()', 'dynamic'], [null, '*', 'dynamic'], [null, 'App\X', 'static'], [null, '*::', 'dynamic']],
         ];
         yield 'call_user_func' => [
             'call_user_func([$o, "run"]);',
-            [[null, '*', 'dynamic'], [null, 'run', 'string']],
+            [[null, '*()', 'dynamic'], [null, 'run', 'string'], [null, '::run', 'callable']],
         ];
         yield 'strings that look like names' => [
             '$a = "App\\\\Foo"; $b = "\\\\App\\\\Bar::make"; $c = "not a name!";',
@@ -62,6 +62,26 @@ final class ReferenceCollectorTest extends TestCase
         yield 'anonymous class belongs to the enclosing method' => [
             'class A { function m() { return new class extends B { function x(): self {} }; } }',
             [['App\A::m', 'App\B', 'extends']],
+        ];
+        yield 'callable arrays' => [
+            '[Foo::class, "bar"]; ["\\\\App\\\\Baz", "qux"]; ["name", "email"];',
+            [
+                [null, 'App\Foo', 'static'], [null, 'bar', 'string'], [null, 'App\Foo::bar', 'callable'],
+                [null, 'App\Baz', 'string'], [null, 'qux', 'string'], [null, 'App\Baz::qux', 'callable'],
+                [null, 'name', 'string'], [null, 'email', 'string'],
+            ],
+        ];
+        yield 'variable classes' => [
+            '$c::make(); $c::LIMIT; $o::class;',
+            [[null, '*', 'dynamic'], [null, '::make', 'static'], [null, '*', 'dynamic']],
+        ];
+        yield 'property reads may call a method of that name' => [
+            '$post->author; $post?->tags; $post->$field;',
+            [[null, '::author', 'property'], [null, '::tags', 'property']],
+        ];
+        yield 'Laravel real-time facades call the real class' => [
+            '\\Facades\\App\\Billing::charge();',
+            [[null, 'App\Billing', 'static'], [null, 'App\Billing::charge', 'static']],
         ];
         yield 'attributes' => [
             '#[Route] function f() {}',

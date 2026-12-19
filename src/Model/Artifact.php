@@ -17,6 +17,7 @@ final readonly class Artifact
         public string $path,
         public int $startLine,
         public int $endLine,
+        public bool $private = false, // methods only (D27)
     ) {
     }
 }

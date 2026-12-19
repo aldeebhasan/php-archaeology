@@ -87,7 +87,7 @@ final class ExcavateCommand extends BaseCommand
 
         $insertFile = $pdo->prepare('INSERT INTO files (path, line_count, change_count) VALUES (?, ?, ?)');
         $insertLine = $pdo->prepare('INSERT INTO line_ages (file_id, line_number, commit_id) VALUES (?, ?, ?)');
-        $insertArtifact = $pdo->prepare('INSERT INTO artifacts (file_id, kind, fqn, start_line, end_line) VALUES (?, ?, ?, ?, ?)');
+        $insertArtifact = $pdo->prepare('INSERT INTO artifacts (file_id, kind, fqn, start_line, end_line, private) VALUES (?, ?, ?, ?, ?, ?)');
         $insertReference = $pdo->prepare('INSERT INTO artifact_references (from_artifact_id, to_fqn, kind) VALUES (?, ?, ?)');
         $blamer = new GitBlameReader($root);
         $skipped = [];
@@ -115,7 +115,7 @@ final class ExcavateCommand extends BaseCommand
             /** @var array<string, int> $artifactIds fqn => id, within this file */
             $artifactIds = [];
             foreach ($artifacts as $a) {
-                $insertArtifact->execute([$fileId, $a->kind->value, $a->fqn, $a->startLine, $a->endLine]);
+                $insertArtifact->execute([$fileId, $a->kind->value, $a->fqn, $a->startLine, $a->endLine, (int) $a->private]);
                 $artifactIds[$a->fqn] = (int) $pdo->lastInsertId();
             }
             foreach ($references->references as $r) {

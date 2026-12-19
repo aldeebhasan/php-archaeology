@@ -59,23 +59,81 @@ final class FossilDetectorTest extends TestCase
         self::assertContains('Acme\Legacy\FaxGateway::send', array_column($this->fossils('2025-06-01'), 0));
     }
 
-    public function testDynamicCallsAnywhereLowerConfidenceToMedium(): void
+    public function testDynamicClassUseLowersClassesAndFunctionsOnly(): void
     {
-        $this->ref(null, '*', 'dynamic');
+        $this->ref(null, '*', 'dynamic'); // new $class
 
-        self::assertSame(['medium'], array_unique(array_column($this->fossils('2025-06-01'), 5)));
+        $confidence = array_column($this->fossils('2025-06-01'), 5, 0);
+        self::assertSame('medium', $confidence['Acme\Legacy\FaxGateway']);
+        self::assertSame('high', $confidence['Acme\Legacy\FaxGateway::send']);
     }
 
-    public function testTheNameInAStringLowersConfidenceToLow(): void
+    public function testDynamicMethodCallsLowerOnlyTheMethodsOfTheirOwnClass(): void
     {
-        $this->ref(null, '*', 'dynamic');
-        $this->ref('Acme\Shop\Cart::total', 'FaxGateway', 'string');
-        $this->ref(null, 'acme\billing\invoice', 'string');
+        $this->ref('Acme\Legacy\FaxGateway::send', '*::', 'dynamic'); // $this->$method()
+        $this->ref('Acme\Shop\Cart', '*()', 'dynamic'); // $callback()
+
+        $confidence = array_column($this->fossils('2025-06-01'), 5, 0);
+        self::assertSame('medium', $confidence['Acme\Legacy\FaxGateway::send']);
+        self::assertSame('medium', $confidence['Acme\Shop\Cart::total']);
+        self::assertSame('high', $confidence['Acme\Legacy\FaxGateway']);
+        self::assertSame('high', $confidence['Acme\Billing\Invoice::total']);
+    }
+
+    public function testOnlyAQualifiedNameInAStringLowersConfidenceToLow(): void
+    {
+        $this->ref(null, 'FaxGateway', 'string');
+        $this->ref(null, 'Invoice::total', 'string');
+        $this->ref(null, 'total', 'string'); // too common to point at Cart::total
+        $this->ref(null, 'acme\shop\cart', 'string'); // strings name classes in their real case
 
         $confidence = array_column($this->fossils('2025-06-01'), 5, 0);
         self::assertSame('low', $confidence['Acme\Legacy\FaxGateway']);
-        self::assertSame('low', $confidence['Acme\Billing\Invoice']);
-        self::assertSame('medium', $confidence['Acme\Shop\Cart']);
+        self::assertSame('low', $confidence['Acme\Billing\Invoice::total']);
+        self::assertSame('high', $confidence['Acme\Shop\Cart::total']);
+        self::assertSame('high', $confidence['Acme\Shop\Cart']);
+    }
+
+    public function testNonPrivateMethodsOfClassesWithAnOutsideAncestorMayBeHooks(): void
+    {
+        $repo = GitRepoBuilder::create()
+            ->commit('2019-01-01', 'Alice <alice@acme.test>', [
+                'src/Job.php' => "<?php\nclass Job extends Vendor\\Queue\\Job\n{\n    public function handle() {}\n    protected function hook() {}\n    private function unused() {}\n}\n",
+                'src/Child.php' => "<?php\nclass Child extends Job\n{\n    public function extra() {}\n}\n",
+                'src/Searchy.php' => "<?php\ntrait Searchy\n{\n    use Vendor\\Scout\\Searchable;\n    public function searchableAs() {}\n}\n",
+            ], 'Jobs')
+            ->build();
+        try {
+            $detector = new FossilDetector(Scenarios::dig($repo), Config::load(new Project($repo)), new \DateTimeImmutable('2025-06-01'));
+
+            self::assertSame(
+                // Child extends Job, so Job is used; handle, hook, extra and searchableAs (from an outside trait) may be hooks
+                ['Child', 'Job::unused', 'Searchy'],
+                array_map(static fn (Fossil $f): string => $f->artifact->fqn, $detector->detect()),
+            );
+        } finally {
+            GitRepoBuilder::remove($repo);
+        }
+    }
+
+    public function testADistinctiveMethodNameInAStringLowersConfidence(): void
+    {
+        $repo = GitRepoBuilder::create()
+            ->commit('2019-01-01', 'Alice <alice@acme.test>', [
+                'src/Mailer.php' => "<?php\nclass Mailer\n{\n    public function sendFaxNow() {}\n    public function send() {}\n}\n",
+                'src/routes.php' => "<?php\n\$actions = ['sendFaxNow', 'send'];\n",
+            ], 'Mailer')
+            ->build();
+        try {
+            $detector = new FossilDetector(Scenarios::dig($repo, "<?php return ['paths' => ['src']];"), Config::load(new Project($repo)), new \DateTimeImmutable('2025-06-01'));
+
+            self::assertSame(
+                ['Mailer' => 'high', 'Mailer::send' => 'high', 'Mailer::sendFaxNow' => 'low'],
+                array_column(array_map(static fn (Fossil $f): array => [$f->artifact->fqn, $f->confidence->value], $detector->detect()), 1, 0),
+            );
+        } finally {
+            GitRepoBuilder::remove($repo);
+        }
     }
 
     /** @return list<array{string, string, string, string, int, string}> */

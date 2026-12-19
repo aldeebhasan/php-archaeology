@@ -9,8 +9,9 @@ final readonly class Reference
 {
     /**
      * @param ?string $fromFqn the innermost enclosing artifact (D10), null at file level
-     * @param string $toFqn `Ns\X`, `Ns\X::m`, `::m` (any instance method m), a function name, or `*` when dynamic
-     * @param string $kind call|method|static|new|extends|implements|use_trait|type_hint|instanceof|dynamic|string
+     * @param string $toFqn `Ns\X`, `Ns\X::m`, `::m` (any method m), a function name,
+     *                      or for `dynamic`: `*` (some class), `*::` (some method) or `*()` (some callable) (D27)
+     * @param string $kind call|method|property|static|new|extends|implements|use_trait|type_hint|instanceof|callable|dynamic|string
      */
     public function __construct(
         public ?string $fromFqn,

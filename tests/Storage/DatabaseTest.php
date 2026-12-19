@@ -29,7 +29,7 @@ final class DatabaseTest extends TestCase
         $db = Database::open($this->path);
 
         self::assertFileExists($this->path);
-        self::assertSame(1, $this->scalar($db, 'PRAGMA user_version'));
+        self::assertSame(2, $this->scalar($db, 'PRAGMA user_version'));
         self::assertSame(1, $this->scalar($db, 'PRAGMA foreign_keys'));
         self::assertSame(
             ['artifact_references', 'artifacts', 'commits', 'digs', 'files', 'line_ages'],
@@ -43,7 +43,7 @@ final class DatabaseTest extends TestCase
 
         $db = Database::open($this->path);
 
-        self::assertSame(1, $this->scalar($db, 'PRAGMA user_version'));
+        self::assertSame(2, $this->scalar($db, 'PRAGMA user_version'));
         self::assertSame(1, $this->scalar($db, 'SELECT COUNT(*) FROM digs'));
     }
 

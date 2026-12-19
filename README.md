@@ -97,17 +97,18 @@ A **fossil** is an artifact that
 
 1. has no reference from anywhere else in the dug code (references from inside itself, like recursion or a class's own methods, don't count),
 2. has not changed for `fossil_min_age_days`, and
-3. is not a magic method (`__construct`, `__get`…) and does not match `entry_points`.
+3. is not a magic method (`__construct`, `__get`…) and does not match `entry_points`, and
+4. is not a non-private method of a class that extends, implements or uses a type from outside the dug code (a framework or vendor class). Such methods are often hooks the framework calls, like `handle()`, `boot()` or Scout's `searchableAs()`.
 
-References are found by static analysis only: `new X`, `X::method()`, `X::CONST`, `X::class`, `extends`, `implements`, trait `use`, `instanceof`, `catch`, type hints and attributes. A call like `$anything->send()` cannot be resolved without type inference, so it counts as a use of **every** method named `send`. That keeps false fossils down.
+References are found by static analysis only: `new X`, `X::method()`, `X::CONST`, `X::class`, `extends`, `implements`, trait `use`, `instanceof`, `catch`, type hints, attributes, callables like `[X::class, 'method']`, and Laravel real-time facades (`Facades\App\X`). A call like `$anything->send()` cannot be resolved without type inference, so it counts as a use of **every** method named `send`, and a property read `$post->author` counts as a possible call of `author()` (Eloquent relations, `__get`). Both keep false fossils down.
 
 Because PHP can call code in ways no static tool can see, every fossil gets a **confidence**:
 
 | Confidence | When |
 |---|---|
-| **high** | The project contains no dynamic calls. |
-| **medium** | The project contains dynamic calls somewhere (`$obj->$method()`, `$fn()`, `new $class`, `call_user_func`…), so anything could be called. |
-| **low** | The artifact's name appears in a string literal (`'FaxGateway'`, `'App\Legacy\FaxGateway'`, or for a method its bare name like `'send'`), as in callables, config arrays or container bindings. |
+| **high** | Nothing suggests a hidden caller. |
+| **medium** | Something could call it dynamically. For a **method**: its own class calls methods by variable name (`$this->$method()`, `$fn()`, `call_user_func`). For a **class, interface, trait or enum**: the project uses classes by variable name somewhere (`new $class`, `$class::create()`). For a **function**: the project calls something by variable name somewhere (`$fn()`, `call_user_func`). |
+| **low** | Its name appears in a string, in its exact case: the FQN or short class name (`'App\Legacy\FaxGateway'`, `'FaxGateway'`), `'FaxGateway::send'` for a method, or the method name alone when it is distinctive (`'forceDeleteBills'`, `'send_fax'`, but not a plain word like `'send'`). This catches callables, config arrays, permission names and container bindings. |
 
 A **living fossil** was born at least `living_fossil_min_years` ago, has not changed for `fossil_min_age_days`, and still has at least `living_fossil_min_refs` references from other code. These are the old foundations: touch them with care.
 
@@ -120,7 +121,8 @@ An **erosion zone** is a file in the top `erosion_top_percent` by number of comm
 ## Known limits
 
 - **"Probably dead", never "dead".** Framework conventions, magic methods, reflection and string callbacks hide real callers. Use `entry_points` and the confidence levels.
-- **Framework hook methods** that only the framework calls (`configure()`, `handle()`, `boot()`, visitor methods…) look unused. Add patterns like `*::configure` to `entry_points`.
+- **Framework conventions** that call code by name, like Laravel policies (`App\Policies\*`), middleware and model scopes, need `entry_points` patterns. On one real Laravel project, adding `App\Policies\*` removed more than half of the fossils. Hook methods are recognised automatically only when their class extends, implements or uses an outside type.
+- **Strings that are not plain names**, like `withCount('posts as total')` or `'Controller@action'`, are not matched.
 - **Code used only from outside `paths`** (for example a class only referenced from `routes/` or `config/`) looks unused unless those folders are dug too.
 - **Inherited static calls**: `Child::create()` does not count as a use of `ParentClass::create`.
 - **Renames and moves** look like new code; history before the rename is not followed.

@@ -80,6 +80,17 @@ final class ArtifactExtractorTest extends TestCase
         self::assertSame(['helpers.php', 'helper'], [$artifact->path, $artifact->fqn]);
     }
 
+    public function testMarksPrivateMethods(): void
+    {
+        $artifacts = ArtifactExtractor::extract('a.php', "<?php\nclass A { private function p() {} protected function q() {} }\n");
+
+        self::assertSame(['A' => false, 'A::p' => true, 'A::q' => false], array_column(
+            array_map(static fn (Artifact $a): array => [$a->fqn, $a->private], $artifacts),
+            1,
+            0,
+        ));
+    }
+
     public function testThrowsOnSyntaxErrors(): void
     {
         $this->expectException(\PhpParser\Error::class);

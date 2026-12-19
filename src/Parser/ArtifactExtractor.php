@@ -63,7 +63,7 @@ final class ArtifactExtractor extends NodeVisitorAbstract
         } elseif ($node instanceof Stmt\ClassMethod) {
             $class = end($this->classes);
             if (is_string($class)) {
-                $this->add(ArtifactKind::Method, $class . '::' . $node->name, $node);
+                $this->add(ArtifactKind::Method, $class . '::' . $node->name, $node, $node->isPrivate());
             }
         } elseif ($node instanceof Stmt\Function_) {
             $this->add(ArtifactKind::Function_, (string) $node->namespacedName, $node);
@@ -81,8 +81,8 @@ final class ArtifactExtractor extends NodeVisitorAbstract
         return null;
     }
 
-    private function add(ArtifactKind $kind, string $fqn, Node $node): void
+    private function add(ArtifactKind $kind, string $fqn, Node $node, bool $private = false): void
     {
-        $this->artifacts[] = new Artifact($kind, $fqn, $this->path, $node->getStartLine(), $node->getEndLine());
+        $this->artifacts[] = new Artifact($kind, $fqn, $this->path, $node->getStartLine(), $node->getEndLine(), $private);
     }
 }

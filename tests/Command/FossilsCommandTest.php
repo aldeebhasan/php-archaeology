@@ -41,7 +41,8 @@ final class FossilsCommandTest extends TestCase
         $db = Scenarios::dig($this->repo, "<?php return ['entry_points' => ['*Controller']];");
         $db->pdo->exec("INSERT INTO artifact_references (to_fqn, kind) VALUES ('*', 'dynamic')");
 
-        self::assertStringContainsString('No fossils with high confidence or better.', $this->fossils(['--confidence' => 'high']));
+        // `new $class` makes classes medium; the three methods stay high
+        self::assertStringContainsString('3 fossils.', $this->fossils(['--confidence' => 'high']));
         self::assertStringContainsString('6 fossils.', $this->fossils(['--confidence' => 'medium']));
     }
 
