@@ -8,6 +8,7 @@ use CodeArchaeology\Analyzer\FossilDetector;
 use CodeArchaeology\Model\Confidence;
 use CodeArchaeology\Model\Fossil;
 use CodeArchaeology\Project\Config;
+use CodeArchaeology\Web\FossilsData;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Exception\InvalidOptionException;
@@ -23,7 +24,9 @@ final class FossilsCommand extends BaseCommand
     {
         $this
             ->addOption('confidence', null, InputOption::VALUE_REQUIRED, 'Minimum confidence: high, medium or low', 'low')
-            ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Show at most this many fossils', '50');
+            ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Show at most this many fossils in the table (JSON lists all)', '50')
+            ->addOption('fail-above', null, InputOption::VALUE_REQUIRED, 'Exit with code 1 when there are more fossils than this (for CI)');
+        $this->addFormatOption();
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -34,6 +37,14 @@ final class FossilsCommand extends BaseCommand
         $limit = filter_var($input->getOption('limit'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
             ?: throw new InvalidOptionException('--limit must be a whole number of at least 1.');
         $allowed = array_slice($levels, 0, (int) array_search($min, $levels, true) + 1);
+        $failAbove = $input->getOption('fail-above');
+        if ($failAbove !== null) {
+            $failAbove = filter_var($failAbove, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            if ($failAbove === false) {
+                throw new InvalidOptionException('--fail-above must be a whole number of at least 0.');
+            }
+        }
+        $json = $this->wantsJson($input);
 
         $io = new SymfonyStyle($input, $output);
         [$db] = $this->lastDig();
@@ -42,12 +53,31 @@ final class FossilsCommand extends BaseCommand
             static fn (Fossil $f): bool => in_array($f->confidence, $allowed, true),
         ));
 
-        if ($fossils === []) {
+        if ($json) {
+            $this->writeJson($output, array_map(FossilsData::fossil(...), $fossils));
+        } elseif ($fossils === []) {
             $io->success("No fossils with {$min->value} confidence or better.");
-
-            return Command::SUCCESS;
+        } else {
+            $this->table($io, $fossils, $limit);
         }
 
+        if ($failAbove !== null && count($fossils) > $failAbove) {
+            $io->getErrorStyle()->error(sprintf(
+                '%d fossils with %s confidence or better, more than the allowed %d.',
+                count($fossils),
+                $min->value,
+                $failAbove,
+            ));
+
+            return Command::FAILURE;
+        }
+
+        return Command::SUCCESS;
+    }
+
+    /** @param list<Fossil> $fossils */
+    private function table(SymfonyStyle $io, array $fossils, int $limit): void
+    {
         $io->table(
             ['Artifact', 'Kind', 'Last changed', 'Confidence', 'Location'],
             array_map(static fn (Fossil $f): array => [
@@ -61,7 +91,5 @@ final class FossilsCommand extends BaseCommand
         $io->writeln(count($fossils) > $limit
             ? sprintf('Showing the %d oldest of %d fossils. Use --limit to see more.', $limit, count($fossils))
             : sprintf('%d fossils.', count($fossils)));
-
-        return Command::SUCCESS;
     }
 }

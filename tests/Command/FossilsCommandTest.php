@@ -16,6 +16,7 @@ final class FossilsCommandTest extends TestCase
 {
     private string $repo;
     private string $cwd;
+    private CommandTester $tester;
 
     protected function setUp(): void
     {
@@ -46,6 +47,30 @@ final class FossilsCommandTest extends TestCase
         self::assertStringContainsString('6 fossils.', $this->fossils(['--confidence' => 'medium']));
     }
 
+    public function testJsonListsEveryFossilIgnoringTheTableLimit(): void
+    {
+        Scenarios::dig($this->repo, "<?php return ['entry_points' => ['*Controller']];");
+
+        $fossils = json_decode($this->fossils(['--format' => 'json', '--limit' => '1']), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertIsArray($fossils);
+        self::assertCount(6, $fossils);
+        self::assertSame(
+            ['fqn' => 'Acme\Legacy\FaxGateway', 'kind' => 'class', 'last_changed' => '2018-01-15', 'confidence' => 'high', 'path' => 'src/Legacy/FaxGateway.php', 'line' => 5, 'end_line' => 11],
+            $fossils[0],
+        );
+    }
+
+    public function testFailAboveFailsTheRunForCi(): void
+    {
+        Scenarios::dig($this->repo, "<?php return ['entry_points' => ['*Controller']];");
+
+        self::assertSame(0, $this->exitCode(['--fail-above' => '6']));
+        self::assertSame(1, $this->exitCode(['--fail-above' => '5', '--format' => 'json']));
+        self::assertStringContainsString('6 fossils with low confidence or better, more than the allowed 5.', $this->tester->getErrorOutput());
+        self::assertIsArray(json_decode($this->tester->getDisplay(), true), 'stdout stays valid JSON');
+    }
+
     public function testRejectsBadOptions(): void
     {
         Scenarios::dig($this->repo);
@@ -66,11 +91,18 @@ final class FossilsCommandTest extends TestCase
     /** @param array<string, string> $options */
     private function fossils(array $options): string
     {
-        chdir($this->repo);
-        $tester = new CommandTester(new FossilsCommand(null, new ProjectLocator(), new \DateTimeImmutable('2025-06-01')));
-        $tester->execute($options);
+        $this->exitCode($options);
 
-        return $tester->getDisplay();
+        return $this->tester->getDisplay();
+    }
+
+    /** @param array<string, string> $options */
+    private function exitCode(array $options): int
+    {
+        chdir($this->repo);
+        $this->tester = new CommandTester(new FossilsCommand(null, new ProjectLocator(), new \DateTimeImmutable('2025-06-01')));
+
+        return $this->tester->execute($options, ['capture_stderr_separately' => true]);
     }
 
     private const SNAPSHOT = <<<'TXT'

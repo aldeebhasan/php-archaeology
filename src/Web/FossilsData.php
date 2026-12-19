@@ -11,7 +11,7 @@ use CodeArchaeology\Model\Fossil;
 use CodeArchaeology\Project\Config;
 use CodeArchaeology\Storage\Database;
 
-/** The fossils screen's data: the same lists as `archaeo fossils` and the report's living fossils. */
+/** The fossils screen's data, and the row shapes `--format=json` shares with it. */
 final class FossilsData
 {
     /**
@@ -23,21 +23,28 @@ final class FossilsData
     public static function build(Database $db, Config $config, \DateTimeImmutable $now): array
     {
         return [
-            'fossils' => array_map(static fn (Fossil $f): array => [
-                'fqn' => $f->artifact->fqn,
-                'kind' => $f->artifact->kind->value,
-                'last_changed' => substr($f->lastChangedAt, 0, 10),
-                'confidence' => $f->confidence->value,
-                'path' => $f->artifact->path,
-                'line' => $f->artifact->startLine,
-                'end_line' => $f->artifact->endLine, // the fossil map shades these lines
-            ], (new FossilDetector($db, $config, $now))->detect()),
-            'living' => array_map(static fn (Artifact $a): array => [
-                'fqn' => $a->fqn,
-                'kind' => $a->kind->value,
-                'path' => $a->path,
-                'line' => $a->startLine,
-            ], (new LivingFossilDetector($db, $config, $now))->detect()),
+            'fossils' => array_map(self::fossil(...), (new FossilDetector($db, $config, $now))->detect()),
+            'living' => array_map(self::artifact(...), (new LivingFossilDetector($db, $config, $now))->detect()),
         ];
+    }
+
+    /** @return array{fqn: string, kind: string, last_changed: string, confidence: string, path: string, line: int, end_line: int} */
+    public static function fossil(Fossil $f): array
+    {
+        return [
+            'fqn' => $f->artifact->fqn,
+            'kind' => $f->artifact->kind->value,
+            'last_changed' => substr($f->lastChangedAt, 0, 10),
+            'confidence' => $f->confidence->value,
+            'path' => $f->artifact->path,
+            'line' => $f->artifact->startLine,
+            'end_line' => $f->artifact->endLine, // the fossil map shades these lines
+        ];
+    }
+
+    /** @return array{fqn: string, kind: string, path: string, line: int} */
+    public static function artifact(Artifact $a): array
+    {
+        return ['fqn' => $a->fqn, 'kind' => $a->kind->value, 'path' => $a->path, 'line' => $a->startLine];
     }
 }

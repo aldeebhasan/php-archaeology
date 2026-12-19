@@ -9,7 +9,9 @@ use CodeArchaeology\Project\Project;
 use CodeArchaeology\Project\ProjectLocator;
 use CodeArchaeology\Storage\Database;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /** A command that works on the dig site. `list` and `help` don't extend this, so they run anywhere. */
@@ -29,6 +31,26 @@ abstract class BaseCommand extends Command
     {
         ($this->preflight ?? Preflight::standard())->run();
         $this->project = $this->locator->locate((string) getcwd());
+    }
+
+    protected function addFormatOption(): void
+    {
+        $this->addOption('format', null, InputOption::VALUE_REQUIRED, 'Output format: text or json', 'text');
+    }
+
+    /** True for `--format=json`: machine-readable output for CI and tools, on stdout only. */
+    protected function wantsJson(InputInterface $input): bool
+    {
+        return match ($input->getOption('format')) {
+            'text' => false,
+            'json' => true,
+            default => throw new InvalidOptionException('--format must be text or json.'),
+        };
+    }
+
+    protected function writeJson(OutputInterface $output, mixed $data): void
+    {
+        $output->writeln(json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
     }
 
     /**

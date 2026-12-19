@@ -48,8 +48,8 @@ Each dig reads the committed code at `HEAD`, so uncommitted changes are not part
 |---|---|---|
 | `init` | Creates `archaeology.php` from a commented template, creates `.archaeology/` and adds it to `.gitignore`. Leaves an existing config alone. | |
 | `excavate` | Reads `git log` and `git blame`, parses every PHP file, and stores files, artifacts (classes, interfaces, traits, enums, functions, methods), line ages and references. Files that fail to parse are skipped with a warning. | |
-| `report` | Summary of the last dig, the 10 oldest artifacts and the top erosion zones. | |
-| `fossils` | Table of fossils, oldest first, with confidence and `path:line`. | `--confidence=high\|medium\|low` minimum level (default `low`), `--limit=50` |
+| `report` | Summary of the last dig, the 10 oldest artifacts and the top erosion zones. | `--format=text\|json` |
+| `fossils` | Table of fossils, oldest first, with confidence and `path:line`. | `--confidence=high\|medium\|low` minimum level (default `low`), `--limit=50` (table only), `--format=text\|json`, `--fail-above=N` |
 | `serve` | Starts PHP's built-in server with three screens: the **age map**, a treemap of your files sized by lines and colored by the average age of their lines; the **fossil map**, the same treemap colored by the share of each file's lines inside fossils; and **fossils**, a searchable list of fossils and living fossils, filterable by artifact type and confidence. | `--host=127.0.0.1`, `--port=8080` |
 
 A Composer script makes it a one-liner for the whole team:
@@ -59,6 +59,19 @@ A Composer script makes it a one-liner for the whole team:
     "dig": ["archaeo excavate", "archaeo report"]
 }
 ```
+
+## JSON and CI
+
+`--format=json` prints machine-readable JSON on stdout (warnings and errors go to stderr), for scripts, dashboards and AI agents. `fossils` lists every match, `report` gives the summary, the oldest artifacts, fossil counts per confidence, living fossils and erosion zones.
+
+`fossils --fail-above=N` exits with code 1 when more than N fossils match, so a pipeline can stop dead code from piling up:
+
+```yaml
+- run: vendor/bin/archaeo excavate
+- run: vendor/bin/archaeo fossils --confidence=high --fail-above=20
+```
+
+The job needs the full history: use `fetch-depth: 0` with `actions/checkout`.
 
 ## Configuration
 

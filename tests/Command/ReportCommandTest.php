@@ -37,6 +37,31 @@ final class ReportCommandTest extends TestCase
         self::assertSame(self::SNAPSHOT, $this->report());
     }
 
+    public function testJsonHasTheSameFacts(): void
+    {
+        $db = Scenarios::dig($this->repo, "<?php return ['entry_points' => ['*Controller']];");
+        $db->pdo->exec("UPDATE digs SET finished_at = '2025-05-31T09:00:00Z'");
+        file_put_contents($this->repo . '/composer.json', '{"name": "acme/shop"}');
+
+        $report = json_decode($this->report(['--format' => 'json']), true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertIsArray($report);
+        self::assertSame(['project', 'dug_at', 'artifacts', 'oldest', 'fossils', 'living_fossils', 'erosion_zones'], array_keys($report));
+        self::assertSame(['acme/shop', '2025-05-31T09:00:00Z', 13], [$report['project'], $report['dug_at'], $report['artifacts']]);
+        self::assertSame(['fqn' => 'Acme\Legacy\FaxGateway', 'kind' => 'class', 'born' => '2018-01-15', 'path' => 'src/Legacy/FaxGateway.php', 'line' => 5], $report['oldest'][0]);
+        self::assertSame(['total' => 6, 'high' => 6, 'medium' => 0, 'low' => 0], $report['fossils']);
+        self::assertSame([['fqn' => 'Acme\Support\Money', 'kind' => 'class', 'path' => 'src/Support/Money.php', 'line' => 5]], $report['living_fossils']);
+        self::assertSame([['path' => 'src/Billing/Invoice.php', 'changes' => 4]], $report['erosion_zones']);
+    }
+
+    public function testRejectsAnUnknownFormat(): void
+    {
+        Scenarios::dig($this->repo);
+
+        $this->expectExceptionMessage('--format must be text or json.');
+        $this->report(['--format' => 'xml']);
+    }
+
     public function testFallsBackToTheFolderName(): void
     {
         Scenarios::dig($this->repo);
@@ -45,11 +70,12 @@ final class ReportCommandTest extends TestCase
         self::assertStringContainsString('Expedition report: ' . basename($this->repo), $this->report());
     }
 
-    private function report(): string
+    /** @param array<string, string> $options */
+    private function report(array $options = []): string
     {
         chdir($this->repo);
         $tester = new CommandTester(new ReportCommand(null, new ProjectLocator(), new \DateTimeImmutable('2025-06-01')));
-        $tester->execute([]);
+        $tester->execute($options);
 
         return $tester->getDisplay();
     }
