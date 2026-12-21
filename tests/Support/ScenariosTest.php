@@ -30,7 +30,7 @@ final class ScenariosTest extends TestCase
             '2020-09-01T12:00:00+00:00|2020-09-01T12:00:00+00:00|Alice|alice@acme.test|Add tax to invoices',
             '2019-06-10T12:00:00+00:00|2019-06-10T12:00:00+00:00|Bob|bob@acme.test|Add invoices',
             '2018-01-15T12:00:00+00:00|2018-01-15T12:00:00+00:00|Alice|alice@acme.test|Initial import',
-        ], $this->lines('log', '--format=%aI|%cI|%an|%ae|%s'));
+        ], str_replace('Z|', '+00:00|', $this->lines('log', '--format=%aI|%cI|%an|%ae|%s'))); // newer git prints UTC as Z
     }
 
     public function testAcmeChurnMatchesTheDocumentedFacts(): void
