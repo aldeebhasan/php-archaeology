@@ -24,6 +24,9 @@ use Symfony\Component\Process\Process;
 #[AsCommand(name: 'excavate', description: 'Dig the git history of this project into .archaeology/dig.sqlite')]
 final class ExcavateCommand extends BaseCommand
 {
+    private const WORKERS = 8;
+    private const CHUNK = 500;
+
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $started = microtime(true);
@@ -92,36 +95,49 @@ final class ExcavateCommand extends BaseCommand
         $blamer = new GitBlameReader($root);
         $skipped = [];
 
-        foreach ($io->progressIterate((new FileFinder($root, $config->paths, $config->exclude))->find()) as $path) {
-            try {
-                $blame = $blamer->blame($path);
-                $references = new ReferenceCollector();
-                $artifacts = ArtifactExtractor::extract($path, $blamer->source($path), $references);
-            } catch (ProcessFailedException $e) {
-                $skipped[$path] = trim($e->getProcess()->getErrorOutput()) ?: 'git failed';
-                continue;
-            } catch (\PhpParser\Error $e) {
-                $skipped[$path] = $e->getMessage();
-                continue;
-            }
+        $paths = (new FileFinder($root, $config->paths, $config->exclude))->find();
+        $io->progressStart(count($paths));
 
-            $insertFile->execute([$path, count($blame->lines), $log->churn[$path] ?? 0]);
-            $fileId = (int) $pdo->lastInsertId();
+        // D31: chunks bound the memory the sources take
+        foreach (array_chunk($paths, self::CHUNK) as $chunk) {
+            $sources = $blamer->sources($chunk);
+            foreach ($blamer->blameAll($chunk, self::WORKERS) as $path => $blame) {
+                $io->progressAdvance();
+                if ($blame instanceof ProcessFailedException) {
+                    $skipped[$path] = trim($blame->getProcess()->getErrorOutput()) ?: 'git failed';
+                    continue;
+                }
+                if (!isset($sources[$path])) {
+                    $skipped[$path] = 'git could not read it at HEAD';
+                    continue;
+                }
+                try {
+                    $references = new ReferenceCollector();
+                    $artifacts = ArtifactExtractor::extract($path, $sources[$path], $references);
+                } catch (\PhpParser\Error $e) {
+                    $skipped[$path] = $e->getMessage();
+                    continue;
+                }
 
-            foreach ($blame->lines as $number => $hash) {
-                // every blamed commit is reachable from HEAD; the fallback covers a shallow clone's boundary
-                $insertLine->execute([$fileId, $number, $commitIds[$hash] ?? $saveCommit($blame->commits[$hash])]);
-            }
-            /** @var array<string, int> $artifactIds fqn => id, within this file */
-            $artifactIds = [];
-            foreach ($artifacts as $a) {
-                $insertArtifact->execute([$fileId, $a->kind->value, $a->fqn, $a->startLine, $a->endLine, (int) $a->private]);
-                $artifactIds[$a->fqn] = (int) $pdo->lastInsertId();
-            }
-            foreach ($references->references as $r) {
-                $insertReference->execute([$r->fromFqn === null ? null : $artifactIds[$r->fromFqn] ?? null, $r->toFqn, $r->kind]);
+                $insertFile->execute([$path, count($blame->lines), $log->churn[$path] ?? 0]);
+                $fileId = (int) $pdo->lastInsertId();
+
+                foreach ($blame->lines as $number => $hash) {
+                    // every blamed commit is reachable from HEAD; the fallback covers a shallow clone's boundary
+                    $insertLine->execute([$fileId, $number, $commitIds[$hash] ?? $saveCommit($blame->commits[$hash])]);
+                }
+                /** @var array<string, int> $artifactIds fqn => id, within this file */
+                $artifactIds = [];
+                foreach ($artifacts as $a) {
+                    $insertArtifact->execute([$fileId, $a->kind->value, $a->fqn, $a->startLine, $a->endLine, (int) $a->private]);
+                    $artifactIds[$a->fqn] = (int) $pdo->lastInsertId();
+                }
+                foreach ($references->references as $r) {
+                    $insertReference->execute([$r->fromFqn === null ? null : $artifactIds[$r->fromFqn] ?? null, $r->toFqn, $r->kind]);
+                }
             }
         }
+        $io->progressFinish();
 
         (new CarbonDater($db))->date();
 

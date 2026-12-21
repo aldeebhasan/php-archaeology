@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace CodeArchaeology\Excavator;
 
 use CodeArchaeology\Model\Commit;
+use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 
 /** Which commit last touched each line of a file at HEAD (D5). Paths are relative to the project root. */
@@ -16,19 +17,58 @@ final readonly class GitBlameReader
     {
     }
 
-    public function blame(string $path): Blame
+    /**
+     * D31: blames up to $workers files at once, yielding in the given order.
+     *
+     * @param list<string> $paths
+     * @return \Generator<string, Blame|ProcessFailedException> path => its blame, or why git failed
+     */
+    public function blameAll(array $paths, int $workers): \Generator
     {
-        // D26: -w skips whitespace-only changes, -M/-C follow lines moved within and between files,
-        // and the ignore-revs file (git's convention) lists mass-edit commits such as code style runs.
-        $ignore = is_file($this->repoPath . '/' . self::IGNORE_REVS) ? ['--ignore-revs-file', self::IGNORE_REVS] : [];
+        /** @var list<array{string, Process}> $running */
+        $running = [];
+        foreach ($paths as $i => $path) {
+            $process = new Process(['git', ...$this->blameArgs($path)], $this->repoPath, timeout: null);
+            $process->start();
+            $running[] = [$path, $process];
 
-        return self::parse($this->git(...['blame', '--line-porcelain', '-w', '-M', '-C', ...$ignore, 'HEAD', '--', $path]));
+            while ($running !== [] && (count($running) >= $workers || $i === array_key_last($paths))) {
+                [$done, $process] = array_shift($running);
+                $process->wait();
+                yield $done => $process->isSuccessful() ? self::parse($process->getOutput()) : new ProcessFailedException($process);
+            }
+        }
     }
 
-    public function source(string $path): string
+    /**
+     * D31: the files' content at HEAD from one `git cat-file --batch`. A path git cannot read as a file is left out.
+     *
+     * @param list<string> $paths
+     * @return array<string, string>
+     */
+    public function sources(array $paths): array
     {
+        // shortcut: the batch protocol is line-based, so a path with a newline is left out; use `-Z` once git 2.38 is the minimum.
+        $paths = array_values(array_filter($paths, static fn (string $path): bool => !str_contains($path, "\n")));
         // `./` makes the path relative to the cwd, like ls-tree and blame; a bare `HEAD:path` is relative to the repo root.
-        return $this->git('show', 'HEAD:./' . $path);
+        $input = implode('', array_map(static fn (string $path): string => "HEAD:./{$path}\n", $paths));
+        $output = (new Process(['git', 'cat-file', '--batch'], $this->repoPath, null, $input, null))->mustRun()->getOutput();
+
+        $sources = [];
+        $offset = 0;
+        foreach ($paths as $path) {
+            $eol = (int) strpos($output, "\n", $offset);
+            // `<oid> <type> <size>`, then the content and a newline; `<object> missing` has no content
+            if (preg_match('/^[0-9a-f]+ (\w+) (\d+)$/', substr($output, $offset, $eol - $offset), $m) === 1) {
+                if ($m[1] === 'blob') {
+                    $sources[$path] = substr($output, $eol + 1, (int) $m[2]);
+                }
+                $eol += (int) $m[2] + 1;
+            }
+            $offset = $eol + 1;
+        }
+
+        return $sources;
     }
 
     public static function parse(string $porcelain): Blame
@@ -61,8 +101,13 @@ final readonly class GitBlameReader
         return new Blame($lines, $commits);
     }
 
-    private function git(string ...$args): string
+    /** @return list<string> */
+    private function blameArgs(string $path): array
     {
-        return (new Process(['git', ...$args], $this->repoPath, timeout: null))->mustRun()->getOutput();
+        // D26: -w skips whitespace-only changes, -M/-C follow lines moved within and between files,
+        // and the ignore-revs file (git's convention) lists mass-edit commits such as code style runs.
+        $ignore = is_file($this->repoPath . '/' . self::IGNORE_REVS) ? ['--ignore-revs-file', self::IGNORE_REVS] : [];
+
+        return ['blame', '--line-porcelain', '-w', '-M', '-C', ...$ignore, 'HEAD', '--', $path];
     }
 }
