@@ -1,5 +1,10 @@
 # Code Archaeology
 
+[![CI](https://github.com/aldeebhasan/php-archaeology/actions/workflows/ci.yml/badge.svg)](https://github.com/aldeebhasan/php-archaeology/actions/workflows/ci.yml)
+[![Packagist](https://img.shields.io/packagist/v/aldeebhasan/php-archaeology)](https://packagist.org/packages/aldeebhasan/php-archaeology)
+[![PHP](https://img.shields.io/packagist/dependency-v/aldeebhasan/php-archaeology/php)](composer.json)
+[![License](https://img.shields.io/packagist/l/aldeebhasan/php-archaeology)](LICENSE)
+
 Dig through the git history of your PHP project. Find **fossils** (code nothing uses any more), **living fossils** (old code everything still depends on) and **erosion zones** (files that never stop changing).
 
 ```
